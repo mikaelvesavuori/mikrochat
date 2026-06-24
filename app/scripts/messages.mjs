@@ -571,19 +571,9 @@ export async function loadMessagesForChannel(channelId, before) {
       messagesByDate[messageDate].push(message);
     }
 
-    const sortedDates = Object.keys(messagesByDate).sort((a, b) => new Date(b) - new Date(a));
+    const sortedDates = Object.keys(messagesByDate).sort((a, b) => new Date(a) - new Date(b));
 
-    const dividers = document.querySelectorAll('.message-date-divider');
     for (const date of sortedDates) {
-      const dividerExists = Array.from(dividers).some((div) => div.textContent === date);
-
-      if (!dividerExists) {
-        const dateDivider = document.createElement('div');
-        dateDivider.className = 'message-date-divider';
-        dateDivider.textContent = date;
-        messagesArea.appendChild(dateDivider);
-      }
-
       for (const message of messagesByDate[date]) await appendMessage(message);
     }
 

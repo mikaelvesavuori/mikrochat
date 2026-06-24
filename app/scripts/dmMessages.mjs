@@ -4,7 +4,8 @@
 import { state } from './state.mjs';
 import { messagesArea, messageInput } from './dom.mjs';
 import { showToast, scrollToBottom } from './ui.mjs';
-import { apiRequest } from './api.mjs';
+import { apiRequest, fetchImageWithAuth } from './api.mjs';
+import { API_BASE_URL } from './config.mjs';
 import {
   createMessageQuoteHtml,
   formatMessageContent,
@@ -90,6 +91,7 @@ function prependDMMessages(messages) {
       const el = createDMMessageElement(message);
       messagesArea.appendChild(el);
       if (message.attachments) renderAttachmentsInMessage(message.id, message.attachments);
+      if (message.images && message.images.length > 0) renderDMImagesInMessage(message.id, message.images);
     }
   }
 }
@@ -151,20 +153,21 @@ export function renderDMMessages(messages) {
   const sortedDates = Object.keys(messagesByDate).sort((a, b) => {
     const aTime = messagesByDate[a][0].createdAt;
     const bTime = messagesByDate[b][0].createdAt;
-    return bTime - aTime;
+    return aTime - bTime;
   });
 
   for (const date of sortedDates) {
     const dateDivider = document.createElement('div');
     dateDivider.className = 'message-date-divider';
     dateDivider.textContent = date;
-    messagesArea.appendChild(dateDivider);
+    messagesArea.prepend(dateDivider);
 
     const dayMessages = messagesByDate[date];
     for (const message of dayMessages) {
       const el = createDMMessageElement(message);
       messagesArea.prepend(el);
       if (message.attachments) renderAttachmentsInMessage(message.id, message.attachments);
+      if (message.images && message.images.length > 0) renderDMImagesInMessage(message.id, message.images);
     }
   }
 
@@ -223,18 +226,14 @@ export function renderDMMessage(message) {
   refreshQuotePreviewsForMessage(message.id);
   const quoteHtml = createMessageQuoteHtml(message);
 
-  // Render images if present
+  // Render images if present - use placeholder containers, actual images loaded via fetchImageWithAuth
   let imagesHtml = '';
   if (message.images && message.images.length > 0) {
     imagesHtml = '<div class="message-images-container">';
     for (const img of message.images) {
+      const containerId = `img-container-${message.id}-${img}`;
       imagesHtml += `
-        <div class="message-image-container">
-          <div class="image-wrapper">
-            ${isOwnMessage ? `<span class="remove-image-btn" data-message-id="${message.id}" data-image="${img}">${icon('x-mark')}</span>` : ''}
-            <img src="/conversations/${state.currentConversationId}/messages/image/${img}?size=thumb" alt="Image" class="message-image" loading="lazy" data-image="${img}">
-          </div>
-        </div>
+        <div class="message-image-container" id="${containerId}"></div>
       `;
     }
     imagesHtml += '</div>';
@@ -285,6 +284,40 @@ export function renderDMMessage(message) {
       </div>
     </div>
   `;
+}
+
+/**
+ * @description Render images for a DM message using authenticated fetch.
+ */
+export async function renderDMImagesInMessage(messageId, images) {
+  const messageElement = document.querySelector(`.message[data-id="${messageId}"]`);
+
+  if (messageElement) {
+    let imagesContainer = messageElement.querySelector('.message-images-container');
+
+    if (!imagesContainer) {
+      const messageContent = messageElement.querySelector('.message-content');
+      imagesContainer = document.createElement('div');
+      imagesContainer.className = 'message-images-container';
+
+      const reactionsContainer = messageElement.querySelector('.message-reactions');
+      messageContent.insertBefore(imagesContainer, reactionsContainer);
+    }
+
+    for (const image of images) {
+      const imageUrl = `${API_BASE_URL}/conversations/${state.currentConversationId}/messages/image/${image}`;
+      const containerId = `img-container-${messageId}-${image}`;
+
+      let imageContainer = document.getElementById(containerId);
+      if (!imageContainer) {
+        imageContainer = document.createElement('div');
+        imageContainer.id = containerId;
+        imageContainer.className = 'message-image-container';
+        imagesContainer.appendChild(imageContainer);
+      }
+      await fetchImageWithAuth(imageUrl, containerId, messageId, image);
+    }
+  }
 }
 
 /**
@@ -475,6 +508,7 @@ export function appendDMMessage(message) {
   const messageEl = createDMMessageElement(message);
   messagesArea.insertBefore(messageEl, messagesArea.firstChild);
   if (message.attachments) renderAttachmentsInMessage(message.id, message.attachments);
+  if (message.images && message.images.length > 0) renderDMImagesInMessage(message.id, message.images);
 
   scrollToBottom();
 }
@@ -505,6 +539,7 @@ export function updateDMMessageInView(message) {
   // Replace message element
   existingEl.replaceWith(createDMMessageElement(message));
   if (message.attachments) renderAttachmentsInMessage(message.id, message.attachments);
+  if (message.images && message.images.length > 0) renderDMImagesInMessage(message.id, message.images);
 }
 
 /**
