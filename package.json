@@ -1,7 +1,7 @@
 {
   "name": "mikrochat",
   "description": "The minimalist chat app that's all yours",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "author": "Mikael Vesavuori",
   "license": "MIT",
   "keywords": [

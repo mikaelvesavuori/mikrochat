@@ -462,12 +462,12 @@ export function appendDMMessage(message) {
   }
 
   // Check if we need to add a date divider (first in DOM = newest with column-reverse)
-  const today = formatDateKey(new Date());
+  const messageDate = formatDateKey(new Date(message.createdAt));
   const newestDivider = messagesArea.querySelector('.message-date-divider');
-  if (!newestDivider || newestDivider.textContent !== today) {
+  if (!newestDivider || newestDivider.textContent !== messageDate) {
     const divider = document.createElement('div');
     divider.className = 'message-date-divider';
-    divider.textContent = today;
+    divider.textContent = messageDate;
     messagesArea.insertBefore(divider, messagesArea.firstChild);
   }
 
