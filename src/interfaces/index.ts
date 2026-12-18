@@ -427,6 +427,12 @@ export type EmailOptions = Partial<EmailConfiguration>;
 export type StorageConfiguration = {
   databaseDirectory: string;
   encryptionKey: string;
+  /**
+   * Optional custom salt for the encryption key derivation function.
+   * Defaults to a legacy constant for backwards compatibility.
+   * Changing this on an existing database makes current values unreadable.
+   */
+  encryptionSalt?: string;
   debug: boolean;
 };
 

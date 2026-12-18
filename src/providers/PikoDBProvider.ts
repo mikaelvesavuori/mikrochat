@@ -11,12 +11,14 @@ export class PikoDBProvider extends GeneralStorageProvider {
   protected db: DatabaseOperations;
   private readonly pikoDB: PikoDB;
 
-  constructor(pikoDB: PikoDB, encryptionKey?: string) {
+  constructor(pikoDB: PikoDB, encryptionKey?: string, encryptionSalt?: string) {
     super();
     this.pikoDB = pikoDB;
 
     const database: DatabaseOperations = new PikoDbDatabase(pikoDB);
-    this.db = encryptionKey ? new EncryptedDatabase(database, encryptionKey) : database;
+    this.db = encryptionKey
+      ? new EncryptedDatabase(database, encryptionKey, encryptionSalt)
+      : database;
   }
 
   /**
@@ -79,9 +81,14 @@ class PikoDbDatabase implements DatabaseOperations {
    * @description Set a value with optional expiry.
    */
   async set<T>(key: string, value: T, expirySeconds?: number): Promise<void> {
-    const expiration = expirySeconds ? Date.now() + expirySeconds * 1000 : 0;
+    // PikoDB v2 rejects objects containing `undefined` values.
+    // Strip them (matching JSON/encryption behavior) before writing.
+    const cleaned = value === undefined ? value : JSON.parse(JSON.stringify(value));
+    // PikoDB v2 treats a 0 expiration timestamp as "immediately expired",
+    // so only pass a timestamp when an expiry is actually requested.
+    const expiration = expirySeconds ? Date.now() + expirySeconds * 1000 : undefined;
 
-    await this.db.write(this.getTable(key), key, value, expiration);
+    await this.db.write(this.getTable(key), key, cleaned, expiration);
   }
 
   /**

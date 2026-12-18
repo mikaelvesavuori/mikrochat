@@ -1,6 +1,7 @@
 import { apiRequest } from './api.mjs';
 import { showToast, showLoading, hideLoading } from './ui.mjs';
 import { icon } from './icons.mjs';
+import { escapeHtml } from './utils.mjs';
 
 /**
  * @description Load and display all webhooks in the settings panel.
@@ -35,14 +36,14 @@ export async function loadWebhooks() {
         const webhookItem = document.createElement('div');
         webhookItem.className = 'webhook-item';
         webhookItem.dataset.id = webhook.id;
-        const webhookUrl = `${location.origin}/webhooks/${webhook.id}/messages`;
+        const webhookUrl = `${location.origin}/webhooks/${encodeURIComponent(webhook.id)}/messages`;
         webhookItem.innerHTML = `
           <div class="webhook-info">
-            <div class="webhook-name">${webhook.name}</div>
-            <div class="webhook-channel">ID: ${webhook.id}</div>
-            <div class="webhook-channel">Channel: #${channelName}</div>
+            <div class="webhook-name">${escapeHtml(webhook.name)}</div>
+            <div class="webhook-channel">ID: ${escapeHtml(webhook.id)}</div>
+            <div class="webhook-channel">Channel: #${escapeHtml(channelName)}</div>
             <div class="webhook-url-row">
-              <code class="webhook-url">${webhookUrl}</code>
+              <code class="webhook-url">${escapeHtml(webhookUrl)}</code>
               <button class="btn webhook-copy-url" title="Copy URL">Copy URL</button>
             </div>
           </div>
@@ -96,15 +97,15 @@ export async function createWebhook(name, channelId) {
       const existing = document.querySelector('.webhook-token-display');
       if (existing) existing.remove();
 
-      const webhookUrl = `${location.origin}/webhooks/${response.webhook.id}/messages`;
+      const webhookUrl = `${location.origin}/webhooks/${encodeURIComponent(response.webhook.id)}/messages`;
       const tokenDisplay = document.createElement('div');
       tokenDisplay.className = 'webhook-token-display';
       tokenDisplay.innerHTML = `
         <div class="webhook-token-label">URL:</div>
-        <code class="webhook-token-value">${webhookUrl}</code>
+        <code class="webhook-token-value">${escapeHtml(webhookUrl)}</code>
         <button class="btn webhook-token-copy-url">Copy URL</button>
         <div class="webhook-token-label">Token (copy now, shown only once):</div>
-        <code class="webhook-token-value">${response.webhook.token}</code>
+        <code class="webhook-token-value">${escapeHtml(response.webhook.token)}</code>
         <button class="btn webhook-token-copy">Copy Token</button>
       `;
 

@@ -32,10 +32,13 @@ MikroChat is a self-hosted team chat application for teams who want complete con
 ### Download the App and API
 
 ```bash
-curl -sSL -o mikrochat_app.zip https://releases.mikrosuite.com/mikrochat_app_latest.zip
-curl -sSL -o mikrochat_api.zip https://releases.mikrosuite.com/mikrochat_api_latest.zip
-unzip mikrochat_app.zip -d mikrochat_app
-unzip mikrochat_api.zip -d mikrochat_api
+curl -sSL -o mikrochat_app_latest.zip https://releases.mikrosuite.com/mikrochat_app_latest.zip
+curl -sSL -o mikrochat_api_latest.zip https://releases.mikrosuite.com/mikrochat_api_latest.zip
+curl -sSL -o mikrochat_SHA256SUMS.txt https://releases.mikrosuite.com/mikrochat_SHA256SUMS.txt
+grep -E 'mikrochat_(app|api)_latest\.zip' mikrochat_SHA256SUMS.txt > checked-sums.txt
+sha256sum -c checked-sums.txt
+unzip mikrochat_app_latest.zip -d mikrochat_app
+unzip mikrochat_api_latest.zip -d mikrochat_api
 ```
 
 Create a server config beside the extracted API bundle:
@@ -100,6 +103,7 @@ The latest release archives are available from GitHub Releases and these stable 
 
 - `https://releases.mikrosuite.com/mikrochat_app_latest.zip` - static browser app
 - `https://releases.mikrosuite.com/mikrochat_api_latest.zip` - Node API bundle
+- `https://releases.mikrosuite.com/mikrochat_SHA256SUMS.txt` - SHA-256 checksums for both bundles (uploaded to the bucket as `mikrochat_SHA256SUMS.txt`)
 
 ## Technology
 

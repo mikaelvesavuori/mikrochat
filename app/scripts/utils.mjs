@@ -78,14 +78,12 @@ export function isValidEmail(email) {
 }
 
 /**
- * @description Sanitizes user input but preserves Markdown syntax.
+ * @description Escape a value for safe interpolation into HTML
+ * (text and quoted attribute contexts). Always use this for
+ * server- or user-controlled strings.
  */
-export function sanitizeInput(input) {
-  if (typeof input !== 'string') {
-    return '';
-  }
-
-  return input
+export function escapeHtml(value) {
+  return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -94,12 +92,46 @@ export function sanitizeInput(input) {
 }
 
 /**
+ * @description Escape a value for safe interpolation into a CSS selector.
+ */
+export function cssEscape(value) {
+  const stringValue = String(value ?? '');
+  return window.CSS?.escape ? window.CSS.escape(stringValue) : stringValue.replace(/["\\]/g, '\\$&');
+}
+
+/**
+ * @description Map over the text segments of an HTML string, leaving
+ * tags untouched. Useful to apply transformations to text content
+ * without mangling markup (e.g. linkifying URLs).
+ */
+export function mapOutsideHtmlTags(html, fn) {
+  return String(html ?? '')
+    .split(/(<[^>]*>)/g)
+    .map((part) => (part.startsWith('<') ? part : fn(part)))
+    .join('');
+}
+
+/**
+ * @description Sanitizes user input but preserves Markdown syntax.
+ * Historically used at send time; escaping now happens at render time instead.
+ */
+export function sanitizeInput(input) {
+  if (typeof input !== 'string') {
+    return '';
+  }
+
+  return escapeHtml(input);
+}
+
+/**
  * @description Parses Markdown syntax in the content.
+ * The raw content is HTML-escaped first, so any HTML
+ * in the input is rendered harmlessly as text.
  */
 export function parseMarkdown(content) {
   if (!content) return '';
 
-  let updatedContent = content;
+  let updatedContent = escapeHtml(content);
 
   // Code fences - fix empty row issue
   updatedContent = updatedContent.replace(

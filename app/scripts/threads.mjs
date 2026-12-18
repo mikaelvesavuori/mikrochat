@@ -5,7 +5,7 @@ import { state } from './state.mjs';
 import { apiRequest } from './api.mjs';
 import { showToast, openEditModal } from './ui.mjs';
 import { formatMessageContent, formatMessageTime } from './messages.mjs';
-import { getInitials } from './utils.mjs';
+import { getInitials, escapeHtml } from './utils.mjs';
 import { icon } from './icons.mjs';
 
 /**
@@ -46,7 +46,7 @@ export async function loadThreadReplies(parentMessageId, before) {
 
   try {
     let url = `/messages/${parentMessageId}/thread?limit=${THREAD_PAGE_LIMIT}`;
-    if (before) url += `&before=${before}`;
+    if (before) url += `&before=${encodeURIComponent(before)}`;
 
     const response = await apiRequest(url);
     const replies = response.replies || [];
@@ -256,10 +256,10 @@ function renderThreadHeader(parentMessage) {
 
   threadParent.innerHTML = `
     <div class="message thread-parent-message">
-      <div class="message-avatar">${initials}</div>
+      <div class="message-avatar">${escapeHtml(initials)}</div>
       <div class="message-content">
         <div class="message-header">
-          <span class="message-author">${parentMessage.author?.userName || 'Unknown'}</span>
+          <span class="message-author">${escapeHtml(parentMessage.author?.userName || 'Unknown')}</span>
           <span class="message-time">${time}</span>
         </div>
         <div class="message-text">${content}</div>
@@ -306,10 +306,10 @@ function renderThreadReply(reply) {
 
   return `
     <div class="message thread-reply" data-reply-id="${reply.id}">
-      <div class="message-avatar">${initials}</div>
+      <div class="message-avatar">${escapeHtml(initials)}</div>
       <div class="message-content">
         <div class="message-header">
-          <span class="message-author">${reply.author.userName}</span>
+          <span class="message-author">${escapeHtml(reply.author.userName)}</span>
           <span class="message-time">${time}</span>
         </div>
         <div class="message-text">${content}</div>
@@ -411,10 +411,8 @@ export function updateThreadBadge(parentMessageId, threadMeta) {
       reactionsEl.parentNode.insertBefore(badge, reactionsEl.nextSibling);
   }
 
-  const replyText =
-    threadMeta.replyCount === 1
-      ? '1 reply'
-      : `${threadMeta.replyCount} replies`;
+  const replyCount = Number(threadMeta.replyCount) || 0;
+  const replyText = replyCount === 1 ? '1 reply' : `${replyCount} replies`;
   const lastReplyName = threadMeta.lastReplyBy?.userName || 'Someone';
-  badge.innerHTML = `<span class="thread-badge-count">${replyText}</span> <span class="thread-badge-last">Last reply by ${lastReplyName}</span>`;
+  badge.innerHTML = `<span class="thread-badge-count">${replyText}</span> <span class="thread-badge-last">Last reply by ${escapeHtml(lastReplyName)}</span>`;
 }

@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto';
+
 import type {
   AuditLogEntry,
   Channel,
@@ -21,8 +23,9 @@ export abstract class GeneralStorageProvider {
   }
 
   public async getUserByUsername(userName: string): Promise<User | null> {
+    const normalized = userName.trim().toLowerCase();
     const users = await this.db.list<User>('user:');
-    return users.find((user) => user.userName === userName) || null;
+    return users.find((user) => user.userName?.trim().toLowerCase() === normalized) || null;
   }
 
   public async createUser(user: User): Promise<void> {
@@ -38,8 +41,9 @@ export abstract class GeneralStorageProvider {
   }
 
   public async getUserByEmail(email: string) {
+    const normalized = email.trim().toLowerCase();
     const users = await this.db.list<User>('user:');
-    return users.find((user) => user.email === email) || null;
+    return users.find((user) => user.email?.trim().toLowerCase() === normalized) || null;
   }
 
   /////////////////////
@@ -94,6 +98,7 @@ export abstract class GeneralStorageProvider {
 
   public async createMessage(message: Message): Promise<void> {
     await this.db.set(`message:${message.id}`, message);
+    await this.setFileReferences(message);
 
     if (message.threadId) {
       await this.appendToIndex(`idx:thread-msgs:${message.threadId}`, message.id);
@@ -105,7 +110,15 @@ export abstract class GeneralStorageProvider {
   }
 
   public async updateMessage(message: Message): Promise<void> {
+    const previous = await this.db.get<Message>(`message:${message.id}`);
+    if (previous) {
+      const nextFiles = new Set(GeneralStorageProvider.collectFileNames(message));
+      for (const filename of GeneralStorageProvider.collectFileNames(previous)) {
+        if (!nextFiles.has(filename)) await this.db.delete(`file:${filename}`);
+      }
+    }
     await this.db.set(`message:${message.id}`, message);
+    await this.setFileReferences(message);
   }
 
   public async deleteMessage(id: string): Promise<void> {
@@ -113,6 +126,8 @@ export abstract class GeneralStorageProvider {
     await this.db.delete(`message:${id}`);
 
     if (message) {
+      await this.deleteFileReferences(message);
+
       if (message.threadId) {
         await this.removeFromIndex(`idx:thread-msgs:${message.threadId}`, id);
       } else if (message.channelId.startsWith('dm:')) {
@@ -183,6 +198,37 @@ export abstract class GeneralStorageProvider {
     return `dm:${sorted[0]}_${sorted[1]}`;
   }
 
+  ///////////////////////
+  // File reference helpers //
+  ///////////////////////
+
+  private static collectFileNames(message: Message): string[] {
+    return [
+      ...(message.images || []),
+      ...(message.attachments || []).map((attachment) => attachment.filename)
+    ];
+  }
+
+  private async setFileReferences(message: Message): Promise<void> {
+    for (const filename of GeneralStorageProvider.collectFileNames(message)) {
+      await this.db.set(`file:${filename}`, message.id);
+    }
+  }
+
+  private async deleteFileReferences(message: Message): Promise<void> {
+    for (const filename of GeneralStorageProvider.collectFileNames(message)) {
+      await this.db.delete(`file:${filename}`);
+    }
+  }
+
+  /**
+   * @description Resolve the ID of the message that references a given file
+   * (image or attachment), if any. Uses the maintained `file:` index.
+   */
+  public async getMessageIdForFile(filename: string): Promise<string | null> {
+    return this.db.get<string>(`file:${filename}`);
+  }
+
   public async getConversationById(id: string): Promise<Conversation | null> {
     return this.db.get<Conversation>(`conversation:${id}`);
   }
@@ -244,7 +290,17 @@ export abstract class GeneralStorageProvider {
 
   public async getWebhookByToken(token: string): Promise<Webhook | null> {
     const webhooks = await this.db.list<Webhook>('webhook:');
-    return webhooks.find((w) => w.token === token) || null;
+    for (const webhook of webhooks) {
+      if (GeneralStorageProvider.safeTokenEqual(webhook.token, token)) return webhook;
+    }
+    return null;
+  }
+
+  private static safeTokenEqual(a?: string, b?: string): boolean {
+    if (!a || !b) return false;
+    const first = Buffer.from(a);
+    const second = Buffer.from(b);
+    return first.length === second.length && timingSafeEqual(first, second);
   }
 
   public async listWebhooks(): Promise<Webhook[]> {

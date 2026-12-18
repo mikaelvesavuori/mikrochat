@@ -14,7 +14,7 @@ import {
   renderAttachmentsInMessage
 } from './messages.mjs';
 import { clearPendingUploads, createImageUploadPayload } from './images.mjs';
-import { getInitials } from './utils.mjs';
+import { getInitials, escapeHtml } from './utils.mjs';
 import { icon, reactionIcon } from './icons.mjs';
 
 const DM_PAGE_LIMIT = 50;
@@ -28,7 +28,7 @@ export async function loadDMMessagesForConversation(conversationId, before) {
 
   try {
     let url = `/conversations/${conversationId}/messages?limit=${DM_PAGE_LIMIT}`;
-    if (before) url += `&before=${before}`;
+    if (before) url += `&before=${encodeURIComponent(before)}`;
 
     const response = await apiRequest(url);
     const messages = response.messages || [];
@@ -62,29 +62,47 @@ export async function loadDMMessagesForConversation(conversationId, before) {
   }
 }
 
+function getGroupTimestamps(messagesByDate) {
+  const timestamps = {};
+  for (const [date, dayMessages] of Object.entries(messagesByDate)) {
+    timestamps[date] = Math.min(
+      ...dayMessages.map((message) => Number(new Date(message.createdAt)) || 0)
+    );
+  }
+  return timestamps;
+}
+
 function prependDMMessages(messages) {
   if (!messagesArea || messages.length === 0) return;
   removeDMLoadMoreButton();
   const messagesByDate = groupMessagesByDate(messages);
+  const dateTimestamps = getGroupTimestamps(messagesByDate);
 
-  const sortedDates = Object.keys(messagesByDate).sort((a, b) => {
-    const aTime = messagesByDate[a][0].createdAt;
-    const bTime = messagesByDate[b][0].createdAt;
-    return aTime - bTime;
-  });
+  // Newest group first: content is appended to the end of the DOM,
+  // which renders at the top with flex-direction: column-reverse.
+  const sortedDates = Object.keys(messagesByDate).sort(
+    (a, b) => dateTimestamps[b] - dateTimestamps[a]
+  );
 
   for (const date of sortedDates) {
-    const dayMessages = messagesByDate[date];
+    const dayMessages = [...messagesByDate[date]].sort((a, b) => b.createdAt - a.createdAt);
 
     const existingDivider = Array.from(messagesArea.querySelectorAll('.message-date-divider')).find(
       (div) => div.textContent === date
     );
 
-    if (!existingDivider) {
-      const dateDivider = document.createElement('div');
-      dateDivider.className = 'message-date-divider';
-      dateDivider.textContent = date;
-      messagesArea.appendChild(dateDivider);
+    if (existingDivider) {
+      // Same day already exists in view — the divider marks the end of this
+      // group's message run in the DOM, so older messages go BEFORE it.
+      // dayMessages is sorted newest-first, which produces an ascending run.
+      for (const message of dayMessages) {
+        const el = createDMMessageElement(message);
+        existingDivider.before(el);
+        if (message.attachments) renderAttachmentsInMessage(message.id, message.attachments);
+        if (message.images && message.images.length > 0)
+          renderDMImagesInMessage(message.id, message.images);
+      }
+      continue;
     }
 
     for (const message of dayMessages) {
@@ -93,6 +111,11 @@ function prependDMMessages(messages) {
       if (message.attachments) renderAttachmentsInMessage(message.id, message.attachments);
       if (message.images && message.images.length > 0) renderDMImagesInMessage(message.id, message.images);
     }
+
+    const dateDivider = document.createElement('div');
+    dateDivider.className = 'message-date-divider';
+    dateDivider.textContent = date;
+    messagesArea.appendChild(dateDivider);
   }
 }
 
@@ -149,12 +172,11 @@ export function renderDMMessages(messages) {
   for (const message of messages) state.messageCache.set(message.id, message);
 
   const messagesByDate = groupMessagesByDate(messages);
+  const dateTimestamps = getGroupTimestamps(messagesByDate);
 
-  const sortedDates = Object.keys(messagesByDate).sort((a, b) => {
-    const aTime = messagesByDate[a][0].createdAt;
-    const bTime = messagesByDate[b][0].createdAt;
-    return aTime - bTime;
-  });
+  const sortedDates = Object.keys(messagesByDate).sort(
+    (a, b) => dateTimestamps[a] - dateTimestamps[b]
+  );
 
   for (const date of sortedDates) {
     const dateDivider = document.createElement('div');
@@ -269,10 +291,10 @@ export function renderDMMessage(message) {
 
   return `
     <div class="message" id="message-${message.id}" data-id="${message.id}" data-is-dm="true">
-      <div class="message-avatar">${initials}</div>
+      <div class="message-avatar">${escapeHtml(initials)}</div>
       <div class="message-content">
         <div class="message-header">
-          <span class="message-author">${message.author.userName}</span>
+          <span class="message-author">${escapeHtml(message.author.userName)}</span>
           <span class="message-time">${time}</span>
         </div>
         ${quoteHtml}
@@ -353,8 +375,8 @@ function renderDMReactions(message) {
     const hasUserReacted = userReactionMap[emoji].includes(state.currentUser?.id);
     html += `
       <div class="reaction ${hasUserReacted ? 'user-reacted' : ''}"
-           data-message-id="${message.id}"
-           data-reaction="${emoji}">
+           data-message-id="${escapeHtml(message.id)}"
+           data-reaction="${escapeHtml(emoji)}">
         <span class="reaction-symbol">${reactionIcon(emoji)}</span>
         <span class="reaction-count">${count}</span>
       </div>

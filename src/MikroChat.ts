@@ -20,6 +20,8 @@ import type {
 
 import { GeneralStorageProvider } from './providers/GeneralStorageProvider';
 import { InMemoryProvider } from './providers/InMemoryProvider';
+import { deleteImages } from './imageStorage';
+import { deleteFiles } from './fileStorage';
 
 import { idConfig, idName } from './config/configDefaults';
 
@@ -75,6 +77,12 @@ export class MikroChat {
   private readonly id: MikroID;
   private readonly eventEmitter: EventEmitter;
   private readonly presence: Map<string, UserPresence>;
+  /**
+   * @description Resolves when the initial setup (admin user, general
+   * channel, audit log pruning) is complete. Callers that serve traffic
+   * should wait for this before accepting requests.
+   */
+  public readonly ready: Promise<void>;
 
   private readonly generalChannelName = 'General';
   private static readonly auditActions = new Set([
@@ -95,7 +103,10 @@ export class MikroChat {
     this.presence = new Map();
     this.eventEmitter.setMaxListeners(0); // Allow any number of event listeners
 
-    this.initialize();
+    this.ready = this.initialize();
+    // Avoid unhandled rejection warnings when nothing awaits initialization yet;
+    // `ready` still rejects for callers that do await it.
+    this.ready.catch(() => undefined);
   }
 
   /**
@@ -105,7 +116,7 @@ export class MikroChat {
   private async initialize(): Promise<void> {
     const id = this.config.initialUser.id;
     const userName = this.config.initialUser.userName;
-    const email = this.config.initialUser.email;
+    const email = this.config.initialUser.email?.trim().toLowerCase();
 
     if (!userName || !email)
       throw new Error(
@@ -115,9 +126,13 @@ export class MikroChat {
     this.id.add(idConfig);
 
     const adminUser = await this.getUserByEmail(email);
+    let initialUserId = adminUser?.id || id;
+
     if (!adminUser) {
+      initialUserId = id || this.id.custom(idName);
+
       await this.createUser({
-        id: id || this.id.custom(idName),
+        id: initialUserId,
         userName: userName || email.split('@')[0],
         email,
         isAdmin: true,
@@ -139,7 +154,7 @@ export class MikroChat {
         id: this.id.custom(idName),
         name: this.generalChannelName,
         createdAt: Date.now(),
-        createdBy: this.config.initialUser.id
+        createdBy: initialUserId || 'system'
       });
     }
 
@@ -153,48 +168,95 @@ export class MikroChat {
   private scheduleMessageCleanup(): void {
     const runEveryNrMinutes = 60;
     const cleanupInterval = 1000 * 60 * runEveryNrMinutes;
+    let running = false;
 
-    setInterval(async () => {
-      const channels = await this.db.listChannels();
+    const timer = setInterval(() => {
+      if (running) return;
+      running = true;
 
-      const millisecondsPerDay = 24 * 60 * 60 * 1000;
-      const cutoffTimestamp = Date.now() - this.config.messageRetentionDays * millisecondsPerDay;
+      this.pruneExpiredMessages()
+        .catch((error) => console.error('Message cleanup failed:', error))
+        .finally(() => {
+          running = false;
+        });
+    }, cleanupInterval);
 
-      for (const channel of channels) {
-        const index = await this.db.getIndex(`idx:channel-msgs:${channel.id}`);
+    timer.unref?.();
+  }
 
+  /**
+   * @description Remove out-of-date messages (time- and count-based retention),
+   * including their thread replies and associated files/images on disk.
+   */
+  private async pruneExpiredMessages(): Promise<void> {
+    const channels = await this.db.listChannels();
+
+    const millisecondsPerDay = 24 * 60 * 60 * 1000;
+    const cutoffTimestamp =
+      this.config.messageRetentionDays > 0
+        ? Date.now() - this.config.messageRetentionDays * millisecondsPerDay
+        : null;
+
+    for (const channel of channels) {
+      try {
         // Time-based retention: remove expired messages
-        for (const msgId of index) {
-          const message = await this.db.getMessageById(msgId);
-          if (!message) continue;
-          if (message.createdAt < cutoffTimestamp) {
-            const threadReplies = await this.db.listMessagesByThread(message.id);
-            for (const reply of threadReplies) {
-              await this.db.deleteMessage(reply.id);
-            }
-            await this.db.deleteMessage(message.id);
-            this.emitEvent({
-              type: 'DELETE_MESSAGE',
-              payload: { id: message.id, channelId: channel.id }
-            });
+        if (cutoffTimestamp !== null) {
+          const index = await this.db.getIndex(`idx:channel-msgs:${channel.id}`);
+
+          for (const msgId of index) {
+            const message = await this.db.getMessageById(msgId);
+            if (!message) continue;
+            if (message.createdAt < cutoffTimestamp)
+              await this.deleteMessageTree(message, channel.id);
           }
         }
 
         // Count-based retention: trim excess messages
         const currentIndex = await this.db.getIndex(`idx:channel-msgs:${channel.id}`);
-        if (currentIndex.length > this.config.maxMessagesPerChannel) {
+        if (
+          this.config.maxMessagesPerChannel > 0 &&
+          currentIndex.length > this.config.maxMessagesPerChannel
+        ) {
           const excess = currentIndex.length - this.config.maxMessagesPerChannel;
           const toRemove = currentIndex.slice(0, excess);
           for (const msgId of toRemove) {
-            await this.db.deleteMessage(msgId);
-            this.emitEvent({
-              type: 'DELETE_MESSAGE',
-              payload: { id: msgId, channelId: channel.id }
-            });
+            const message = await this.db.getMessageById(msgId);
+            if (message) await this.deleteMessageTree(message, channel.id);
           }
         }
+      } catch (error) {
+        console.error(`Failed to clean up channel ${channel.id}:`, error);
       }
-    }, cleanupInterval);
+    }
+  }
+
+  /**
+   * @description Delete a message and its thread replies, along with
+   * any attached images/files on disk. Emits DELETE_MESSAGE events.
+   */
+  private async deleteMessageTree(message: Message, channelId?: string): Promise<void> {
+    const threadReplies = await this.db.listMessagesByThread(message.id);
+    for (const reply of threadReplies) {
+      this.deleteMessageAttachments(reply);
+      await this.db.deleteMessage(reply.id);
+    }
+
+    this.deleteMessageAttachments(message);
+    await this.db.deleteMessage(message.id);
+
+    this.emitEvent({
+      type: 'DELETE_MESSAGE',
+      payload: { id: message.id, channelId: channelId ?? message.channelId }
+    });
+  }
+
+  private deleteMessageAttachments(message: Message): void {
+    try {
+      if (message.images?.length) deleteImages(message.images);
+      if (message.attachments?.length) deleteFiles(message.attachments);
+    } catch (error) {
+      console.error(`Failed to delete attachments for message ${message.id}:`, error);
+    }
   }
 
   private normalizeChannelMembers(createdBy: string, members: string[] = []): string[] {
@@ -235,6 +297,42 @@ export class MikroChat {
     }
 
     await this.requireChannelAccess(message.channelId, userId);
+  }
+
+  /**
+   * @description Apply content/image/attachment/quote updates to a message
+   * object and report which attachments were removed. Shared by the
+   * channel-message, direct-message and thread-reply update paths.
+   */
+  private async applyMessageUpdate(
+    message: Message,
+    content: string | undefined,
+    options: MessageUpdateOptions
+  ): Promise<{ removedImages: string[]; removedAttachments: FileAttachment[] }> {
+    let removedImages: string[] = [];
+    let removedAttachments: FileAttachment[] = [];
+
+    if (content !== undefined) {
+      message.content = content;
+      message.mentions = await this.resolveMentions(content);
+    }
+    if (options.images) {
+      const currentImages = message.images || [];
+      removedImages = currentImages.filter((img) => !options.images?.includes(img));
+      message.images = options.images;
+    }
+    if (options.attachments) {
+      const currentAttachments = message.attachments || [];
+      const nextFilenames = new Set(options.attachments.map((a) => a.filename));
+      removedAttachments = currentAttachments.filter(
+        (attachment) => !nextFilenames.has(attachment.filename)
+      );
+      message.attachments = options.attachments;
+    }
+    if (options.quotedMessageId !== undefined) message.quotedMessageId = options.quotedMessageId;
+    message.updatedAt = Date.now();
+
+    return { removedImages, removedAttachments };
   }
 
   private async resolveMentions(content: string): Promise<string[]> {
@@ -353,6 +451,7 @@ export class MikroChat {
    * of the web application, such as directly on the server.
    */
   public async addUser(email: string, addedBy = '', isAdmin = false, force = false): Promise<User> {
+    const normalizedEmail = email.trim().toLowerCase();
     const adminUser = await this.getUserById(addedBy);
 
     if (!force && !adminUser) throw new Error('User not found');
@@ -362,15 +461,15 @@ export class MikroChat {
 
     if (!force && !adminUser?.isAdmin) throw new Error('Only administrators can add users');
 
-    const existingUser = await this.getUserByEmail(email);
+    const existingUser = await this.getUserByEmail(normalizedEmail);
     if (existingUser) throw new Error('User with this email already exists');
 
     const id = this.id.custom(idName);
 
     const user: User = {
       id,
-      userName: email.split('@')[0],
-      email,
+      userName: normalizedEmail.split('@')[0],
+      email: normalizedEmail,
       isAdmin,
       createdAt: Date.now(),
       addedBy: addedBy ? addedBy : id // Will be own ID when a user is created without prior invitation ("self-invite")
@@ -523,7 +622,11 @@ export class MikroChat {
 
   private async verifyPasswordHash(password: string, stored: string): Promise<boolean> {
     const [salt, hash] = stored.split(':');
+    if (!salt || !hash) return false;
+
     const hashBuffer = Buffer.from(hash, 'hex');
+    if (hashBuffer.length !== 64) return false;
+
     const derivedKey = await new Promise<Buffer>((resolve, reject) => {
       scrypt(password, salt, 64, (err, key) => {
         if (err) reject(err);
@@ -627,7 +730,10 @@ export class MikroChat {
 
     const options = typeof nameOrOptions === 'string' ? { name: nameOrOptions } : nameOrOptions;
 
-    if (options.name && channel.name === this.generalChannelName)
+    if (
+      options.name &&
+      channel.name.toLowerCase() === this.generalChannelName.toLowerCase()
+    )
       throw new Error(`The ${this.generalChannelName} channel cannot be renamed`);
 
     // Check if another channel with the new name already exists
@@ -682,7 +788,7 @@ export class MikroChat {
 
     const messages = await this.db.listMessagesByChannel(id);
     for (const message of messages) {
-      await this.db.deleteMessage(message.id);
+      await this.deleteMessageTree(message, id);
     }
 
     const webhooks = await this.db.listWebhooksByChannel(id);
@@ -798,28 +904,11 @@ export class MikroChat {
       ? { images: imagesOrOptions }
       : imagesOrOptions || {};
 
-    let removedImages: string[] = [];
-    let removedAttachments: FileAttachment[] = [];
-
-    if (content !== undefined) {
-      message.content = content;
-      message.mentions = await this.resolveMentions(content);
-    }
-    if (options.images) {
-      const currentImages = message.images || [];
-      removedImages = currentImages.filter((img) => !options.images?.includes(img));
-      message.images = options.images;
-    }
-    if (options.attachments) {
-      const currentAttachments = message.attachments || [];
-      const nextFilenames = new Set(options.attachments.map((a) => a.filename));
-      removedAttachments = currentAttachments.filter(
-        (attachment) => !nextFilenames.has(attachment.filename)
-      );
-      message.attachments = options.attachments;
-    }
-    if (options.quotedMessageId !== undefined) message.quotedMessageId = options.quotedMessageId;
-    message.updatedAt = Date.now();
+    const { removedImages, removedAttachments } = await this.applyMessageUpdate(
+      message,
+      content,
+      options
+    );
 
     await this.db.updateMessage(message);
 
@@ -852,6 +941,7 @@ export class MikroChat {
     if (message.threadMeta && message.threadMeta.replyCount > 0) {
       const threadReplies = await this.db.listMessagesByThread(id);
       for (const reply of threadReplies) {
+        this.deleteMessageAttachments(reply);
         await this.db.deleteMessage(reply.id);
       }
     }
@@ -979,21 +1069,64 @@ export class MikroChat {
     return messages.sort((a, b) => (b.pinnedAt || 0) - (a.pinnedAt || 0));
   }
 
+  /**
+   * @description Resolve the message that references a given file (image or
+   * attachment) for a user, or return null when no such message exists.
+   * Access is enforced the same way as for regular message reads.
+   * Uses the maintained `file:` index with a legacy full-scan fallback.
+   */
+  private async getAccessibleMessageForFile(
+    filename: string,
+    userId: string
+  ): Promise<Message | null> {
+    const referencesFile = (message: Message) =>
+      message.attachments?.some((item) => item.filename === filename) ||
+      Boolean(message.images?.includes(filename));
+
+    const messageId = await this.db.getMessageIdForFile(filename);
+    if (messageId) {
+      const message = await this.getMessageById(messageId);
+      if (message && referencesFile(message)) {
+        await this.requireMessageAccess(message, userId);
+        return message;
+      }
+    }
+
+    const messages = await this.db.listMessages();
+    for (const message of messages) {
+      if (!referencesFile(message)) continue;
+      await this.requireMessageAccess(message, userId);
+      return message;
+    }
+
+    return null;
+  }
+
   public async getAttachmentForUser(
     filename: string,
     userId: string
   ): Promise<FileAttachment | null> {
-    const messages = await this.db.listMessages();
-
-    for (const message of messages) {
-      const attachment = message.attachments?.find((item) => item.filename === filename);
-      if (!attachment) continue;
-
-      await this.requireMessageAccess(message, userId);
-      return attachment;
+    try {
+      const message = await this.getAccessibleMessageForFile(filename, userId);
+      return message?.attachments?.find((item) => item.filename === filename) || null;
+    } catch {
+      // Do not leak existence of files the user cannot access
+      return null;
     }
+  }
 
-    return null;
+  /**
+   * @description Check that an image file is referenced by a message the
+   * user can access. Returns true when access is granted, false otherwise
+   * (including when the file does not exist — avoid leaking existence).
+   */
+  public async canUserAccessImage(filename: string, userId: string): Promise<boolean> {
+    try {
+      const message = await this.getAccessibleMessageForFile(filename, userId);
+      return Boolean(message?.images?.includes(filename));
+    } catch {
+      return false;
+    }
   }
 
   //////////////////////
@@ -1196,28 +1329,11 @@ export class MikroChat {
       ? { images: imagesOrOptions }
       : imagesOrOptions || {};
 
-    let removedImages: string[] = [];
-    let removedAttachments: FileAttachment[] = [];
-
-    if (content !== undefined) {
-      message.content = content;
-      message.mentions = await this.resolveMentions(content);
-    }
-    if (options.images) {
-      const currentImages = message.images || [];
-      removedImages = currentImages.filter((img) => !options.images?.includes(img));
-      message.images = options.images;
-    }
-    if (options.attachments) {
-      const currentAttachments = message.attachments || [];
-      const nextFilenames = new Set(options.attachments.map((a) => a.filename));
-      removedAttachments = currentAttachments.filter(
-        (attachment) => !nextFilenames.has(attachment.filename)
-      );
-      message.attachments = options.attachments;
-    }
-    if (options.quotedMessageId !== undefined) message.quotedMessageId = options.quotedMessageId;
-    message.updatedAt = Date.now();
+    const { removedImages, removedAttachments } = await this.applyMessageUpdate(
+      message,
+      content,
+      options
+    );
 
     await this.db.updateMessage(message);
 
@@ -1380,28 +1496,11 @@ export class MikroChat {
       ? { images: imagesOrOptions }
       : imagesOrOptions || {};
 
-    let removedImages: string[] = [];
-    let removedAttachments: FileAttachment[] = [];
-
-    if (content !== undefined) {
-      message.content = content;
-      message.mentions = await this.resolveMentions(content);
-    }
-    if (options.images) {
-      const currentImages = message.images || [];
-      removedImages = currentImages.filter((img) => !options.images?.includes(img));
-      message.images = options.images;
-    }
-    if (options.attachments) {
-      const currentAttachments = message.attachments || [];
-      const nextFilenames = new Set(options.attachments.map((a) => a.filename));
-      removedAttachments = currentAttachments.filter(
-        (attachment) => !nextFilenames.has(attachment.filename)
-      );
-      message.attachments = options.attachments;
-    }
-    if (options.quotedMessageId !== undefined) message.quotedMessageId = options.quotedMessageId;
-    message.updatedAt = Date.now();
+    const { removedImages, removedAttachments } = await this.applyMessageUpdate(
+      message,
+      content,
+      options
+    );
 
     await this.db.updateMessage(message);
 
@@ -1683,7 +1782,6 @@ export class MikroChat {
    * @emits
    */
   private emitEvent(event: ServerSentEvent): void {
-    console.log(`Emitting event ${event.type}`, event.payload);
     this.eventEmitter.emit('sse', event);
   }
 

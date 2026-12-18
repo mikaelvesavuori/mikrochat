@@ -56,11 +56,24 @@ export function initiateOAuth(providerId) {
 }
 
 /**
+ * @description Get the OAuth callback parameters from the URL fragment.
+ * The server redirects with tokens in the fragment rather than the query
+ * string, so tokens are never sent to servers or logged by proxies.
+ */
+function getOAuthParams() {
+  return new URLSearchParams(window.location.hash.replace(/^#/, ''));
+}
+
+function stripUrlFragment() {
+  window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+}
+
+/**
  * @description Check if the current page load is an OAuth callback
- * (i.e. the server redirected back with tokens or an error in query params).
+ * (i.e. the server redirected back with tokens or an error in the URL fragment).
  */
 export function isOAuthCallback() {
-  const params = new URLSearchParams(window.location.search);
+  const params = getOAuthParams();
   return params.has('access_token') || params.has('oauth_error');
 }
 
@@ -69,11 +82,11 @@ export function isOAuthCallback() {
  * saving tokens and preparing the app.
  */
 export async function handleOAuthCallback() {
-  const params = new URLSearchParams(window.location.search);
+  const params = getOAuthParams();
 
   const error = params.get('oauth_error');
   if (error) {
-    window.history.replaceState({}, document.title, window.location.pathname);
+    stripUrlFragment();
     throw new Error(error);
   }
 
@@ -81,7 +94,10 @@ export async function handleOAuthCallback() {
   const refreshToken = params.get('refresh_token');
   const expiresIn = params.get('expires_in');
 
-  if (!accessToken) throw new Error('No access token received');
+  if (!accessToken || !refreshToken) {
+    stripUrlFragment();
+    throw new Error('Invalid OAuth response: missing tokens');
+  }
 
   await saveTokens({
     accessToken,
@@ -91,5 +107,5 @@ export async function handleOAuthCallback() {
 
   setupNetworkListeners();
 
-  window.history.replaceState({}, document.title, window.location.pathname);
+  stripUrlFragment();
 }

@@ -25,6 +25,7 @@ export function registerAdminRoutes({ server, authenticate, chat }: BaseRouteCon
   server.put('/server/settings', authenticate, async (c: Context) => {
     const user = c.state.user;
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    if (!user.isAdmin) return c.json({ error: 'Only administrators can update server settings' }, 403);
 
     const { name } = c.body;
 

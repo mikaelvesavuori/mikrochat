@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 25
           cache: npm
@@ -35,13 +35,13 @@ jobs:
           echo "Version: $VERSION"
 
       - name: Install Syft
-        run: curl -sSfL https://get.anchore.io/syft | sudo sh -s -- -b /usr/local/bin
+        run: curl -sSfL https://get.anchore.io/syft | sudo sh -s -- -b /usr/local/bin v1.58.0
 
       - name: Install Grype
-        run: curl -sSfL https://get.anchore.io/grype | sudo sh -s -- -b /usr/local/bin
+        run: curl -sSfL https://get.anchore.io/grype | sudo sh -s -- -b /usr/local/bin v0.124.0
 
       - name: Install Grant
-        run: curl -sSfL https://get.anchore.io/grant | sudo sh -s -- -b /usr/local/bin
+        run: curl -sSfL https://get.anchore.io/grant | sudo sh -s -- -b /usr/local/bin v0.8.1
 
       - name: Generate SBOM
         run: npm run sbom
@@ -56,14 +56,14 @@ jobs:
         run: npm run release:assets -- "${{ steps.version.outputs.version }}"
 
       - name: Upload GitHub workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mikrochat-release-${{ steps.version.outputs.version }}
           path: release/*.zip
           if-no-files-found: error
 
       - name: Publish GitHub release assets
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           generate_release_notes: true
           files: |
@@ -72,7 +72,7 @@ jobs:
 
       - name: Install Wrangler
         if: ${{ vars.CLOUDFLARE_R2_BUCKET_NAME != '' }}
-        run: npm install -g wrangler
+        run: npm install -g wrangler@4
 
       - name: Upload release assets to Cloudflare R2
         if: ${{ vars.CLOUDFLARE_R2_BUCKET_NAME != '' }}

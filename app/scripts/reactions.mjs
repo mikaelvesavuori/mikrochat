@@ -8,7 +8,7 @@ import {
   reacted,
   renderReaction
 } from './ui.mjs';
-import { hasUserReactedWithEmoji, findMessageWithId } from './utils.mjs';
+import { hasUserReactedWithEmoji, findMessageWithId, cssEscape } from './utils.mjs';
 import { getActualMessageId } from './messages.mjs';
 
 /**
@@ -20,7 +20,7 @@ export function processReactions(reactions) {
   if (!reactions) return reactionsByEmoji;
 
   for (const [userId, emojis] of Object.entries(reactions)) {
-    if (!emojis) return;
+    if (!Array.isArray(emojis)) continue;
 
     for (const emoji of emojis) {
       if (!reactionsByEmoji[emoji]) reactionsByEmoji[emoji] = [];
@@ -46,6 +46,24 @@ function getCachedMessage(messageId) {
   return cacheKey ? state.messageCache.get(cacheKey) : null;
 }
 
+function snapshotUserReactions(messageId, userId) {
+  const cached = getCachedMessage(messageId);
+  const previous = cached?.reactions ? cached.reactions[userId] : undefined;
+  return previous ? [...previous] : previous;
+}
+
+function restoreUserReactions(messageId, userId, previous) {
+  const cached = getCachedMessage(messageId);
+  if (!cached) return;
+
+  if (!cached.reactions) cached.reactions = {};
+
+  if (previous === undefined) delete cached.reactions[userId];
+  else cached.reactions[userId] = [...previous];
+
+  setCachedMessage(messageId, cached);
+}
+
 function setCachedMessage(messageId, message) {
   const cacheKey = getMessageCacheKey(messageId) || message.id || messageId;
   state.messageCache.set(cacheKey, message);
@@ -68,7 +86,7 @@ async function syncReactionFromCache(messageId, reaction) {
   if (!reactionsContainer) return true;
 
   const existingReaction = reactionsContainer.querySelector(
-    `.reaction[data-reaction="${reaction}"]`
+    `.reaction[data-reaction="${cssEscape(reaction)}"]`
   );
   const userReacted = userIds.includes(state.currentUser?.id);
 
@@ -100,6 +118,8 @@ export async function addReaction(messageId, reaction) {
   // Additional safeguard to ensure we don't let users add reactions more than once
   if (hasUserReactedWithEmoji(messageId, reaction)) return;
 
+  const previousUserReactions = snapshotUserReactions(messageId, state.currentUser.id);
+
   try {
     const cachedMessage = getCachedMessage(messageId);
     if (cachedMessage) {
@@ -122,6 +142,7 @@ export async function addReaction(messageId, reaction) {
 
     reactionPickerModal.classList.remove('active');
   } catch (error) {
+    restoreUserReactions(messageId, state.currentUser.id, previousUserReactions);
     await updateReactionInUI(messageId, reaction, false, false);
     showToast(error.message || 'Failed to add reaction', 'error');
   }
@@ -136,6 +157,8 @@ export async function removeReaction(messageId, reaction) {
     showToast('Invalid message ID', 'error');
     return;
   }
+
+  const previousUserReactions = snapshotUserReactions(messageId, state.currentUser.id);
 
   try {
     const cachedMessage = getCachedMessage(messageId);
@@ -157,6 +180,7 @@ export async function removeReaction(messageId, reaction) {
 
     await updateReactionInUI(messageId, reaction, false, false);
   } catch (error) {
+    restoreUserReactions(messageId, state.currentUser.id, previousUserReactions);
     await updateReactionInUI(messageId, reaction, true, false);
     showToast(error.message || 'Failed to remove reaction', 'error');
   }
@@ -177,7 +201,7 @@ export async function updateReactionInUI(
   if (await syncReactionFromCache(messageId, reaction)) return;
 
   const existingReaction = reactionsContainer.querySelector(
-    `.reaction[data-reaction="${reaction}"]`
+    `.reaction[data-reaction="${cssEscape(reaction)}"]`
   );
 
   const count = getReactionCount(existingReaction);

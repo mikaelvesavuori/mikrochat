@@ -28,8 +28,8 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/starlight": "latest",
-    "astro": "latest",
+    "@astrojs/starlight": "^0.43.3",
+    "astro": "^7.5.2",
     "typescript": "6"
   }
 }

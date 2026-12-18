@@ -36,11 +36,11 @@ import {
   quotedMessageBar,
   quotedMessageText
 } from './dom.mjs';
-import { getAuthConfig, getAuthMode, hasEmailConfig, isOAuthEnabled } from './runtime-config.mjs';
+import { getAuthConfig, getAuthMode, hasEmailConfig, isOAuthEnabled, isPasswordRegistrationEnabled } from './runtime-config.mjs';
 import { getUrlParams } from './url.mjs';
 import { isMagicLinkUrl } from './magiclink.mjs';
 import { getUserInfo, isAuthenticated, signin } from './auth.mjs';
-import { getInitials, getReactionsContainer } from './utils.mjs';
+import { getInitials, getReactionsContainer, escapeHtml } from './utils.mjs';
 import { setTheme } from './theme.mjs';
 import { icon, reactionIcon } from './icons.mjs';
 import { storage } from './storage.mjs';
@@ -127,10 +127,12 @@ async function setupOAuthProviders() {
 
     oauthProviders.innerHTML = providers
       .map((provider) => {
-        const icon = getProviderIcon(provider.id);
-        return `<button type="button" class="btn oauth-btn oauth-btn-${provider.id}" data-provider="${provider.id}">
-          ${icon ? `<span class="oauth-btn-icon">${icon}</span>` : ''}
-          <span>Sign in with ${provider.name}</span>
+        const providerIcon = getProviderIcon(provider.id);
+        const providerId = escapeHtml(provider.id);
+        const providerName = escapeHtml(provider.name);
+        return `<button type="button" class="btn oauth-btn oauth-btn-${providerId}" data-provider="${providerId}">
+          ${providerIcon ? `<span class="oauth-btn-icon">${providerIcon}</span>` : ''}
+          <span>Sign in with ${providerName}</span>
         </button>`;
       })
       .join('');
@@ -182,13 +184,35 @@ export function renderMagicLinkUnauthenticatedView() {
 /**
  * @description Password mode: Show email + password sign in form.
  */
+let authToggleBound = false;
+
+function bindAuthToggle() {
+  if (authToggleBound || !authToggleLink) return;
+  authToggleBound = true;
+
+  authToggleLink.addEventListener('click', (event) => {
+    event.preventDefault();
+    if (authToggleLink.dataset.mode === 'register') renderPasswordSignInView();
+    else renderPasswordRegisterView();
+  });
+}
+
 export function renderPasswordSignInView() {
   resetAuthForm();
   textElement.textContent = 'Enter your email and password to sign in.';
   authPasswordGroup.style.display = 'block';
   authPasswordConfirmGroup.style.display = 'none';
-  authToggle.style.display = 'none';
   authForgotPassword.style.display = hasEmailConfig() ? 'block' : 'none';
+
+  if (isPasswordRegistrationEnabled()) {
+    bindAuthToggle();
+    authToggle.style.display = 'block';
+    authToggleLink.dataset.mode = 'signin';
+    authToggleLink.textContent = 'Need an account? Create one';
+  } else {
+    authToggle.style.display = 'none';
+  }
+
   setLoginButtonLabel('Sign in');
 
   hideLoading();
@@ -219,7 +243,9 @@ export function renderPasswordRegisterView() {
   emailForm.style.display = 'block';
   authPasswordGroup.style.display = 'block';
   authPasswordConfirmGroup.style.display = 'block';
+  bindAuthToggle();
   authToggle.style.display = 'block';
+  authToggleLink.dataset.mode = 'register';
   authToggleLink.textContent = 'Already have an account? Sign in';
   setLoginButtonLabel('Create account');
 
@@ -334,7 +360,7 @@ export async function showAppScreen() {
   state.currentUser = await getUserInfo();
   if (!state.currentUser) {
     hideLoading();
-    return;
+    return await showAuthScreen();
   }
 
   window.history.replaceState({}, document.title, window.location.pathname);
@@ -463,7 +489,7 @@ export function updatePendingUploadsUI() {
     uploadDiv.className = 'pending-file';
     uploadDiv.innerHTML = `
       <span class="pending-file-icon">${icon('paper-clip', 'icon file-icon')}</span>
-      <span class="pending-file-name">${upload.name}</span>
+      <span class="pending-file-name">${escapeHtml(upload.name)}</span>
       <div class="remove-file-upload" data-index="${index}">${icon('x-mark')}</div>
     `;
     uploadsContainer.appendChild(uploadDiv);

@@ -29,7 +29,7 @@ function isPublicEndpoint(endpoint) {
 /**
  * @description Helper function to make API requests to the MikroChat backend.
  */
-export async function apiRequest(endpoint, method = 'GET', data = null, tokenOverride = null) {
+export async function apiRequest(endpoint, method = 'GET', data = null, tokenOverride = null, isRetry = false) {
   // Check if we're offline
   if (!navigator.onLine && method !== 'GET') {
     showToast("You're offline. Reconnect before making changes.", 'error');
@@ -72,6 +72,27 @@ export async function apiRequest(endpoint, method = 'GET', data = null, tokenOve
 
   try {
     const response = await fetch(`${API_BASE_URL}${endpoint}`, options);
+
+    // React to rejected requests by refreshing the token once, then retrying
+    if (
+      response.status === 401 &&
+      !isPublicEndpoint(endpoint) &&
+      !tokenOverride &&
+      !isRetry &&
+      getAuthMode() !== 'dev'
+    ) {
+      try {
+        await refreshTokens();
+        return await apiRequest(endpoint, method, data, null, true);
+      } catch (refreshError) {
+        console.error('Token refresh after 401 failed:', refreshError);
+        await storage.removeItem('accessToken');
+        state.currentUser = null;
+        await showAuthScreen();
+        showToast('Session expired. Please log in again.', 'error');
+        throw new Error('Authentication failed');
+      }
+    }
 
     if (!response.ok) {
       let errorMessage = `Error ${response.status}: ${response.statusText}`;
@@ -166,6 +187,11 @@ export async function fetchImageWithAuth(
       const objectUrl = URL.createObjectURL(blob);
       const containerElement = document.getElementById(containerId);
       if (containerElement) {
+        // Revoke any previous object URLs to avoid leaking memory
+        for (const oldImage of containerElement.querySelectorAll('img')) {
+          if (oldImage.src.startsWith('blob:')) URL.revokeObjectURL(oldImage.src);
+        }
+
         containerElement.innerHTML = '';
 
         const imgWrapper = document.createElement('div');
@@ -176,7 +202,7 @@ export async function fetchImageWithAuth(
         img.alt = 'User uploaded image';
         img.className = 'message-image';
         img.loading = 'lazy';
-        img.setAttribute('onclick', `openImagePreview('${fullImageUrl}')`);
+        img.addEventListener('click', () => window.openImagePreview?.(fullImageUrl));
         imgWrapper.appendChild(img);
 
         const message = state.messageCache.get(messageId);

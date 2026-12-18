@@ -6,6 +6,7 @@ import { dmList, startDmModal, dmUserList, currentChannelName } from './dom.mjs'
 import { showToast, updateDocumentTitle } from './ui.mjs';
 import { loadDMMessagesForConversation } from './dmMessages.mjs';
 import { apiRequest } from './api.mjs';
+import { escapeHtml } from './utils.mjs';
 
 /**
  * @description Load all conversations for the current user.
@@ -64,8 +65,8 @@ export function renderConversationItem(conversation) {
   item.dataset.presence = presence;
 
   item.innerHTML = `
-    <div class="dm-avatar"><span>${initial}</span><i class="presence-dot ${presence}"></i></div>
-    <span class="dm-name">${userName}</span>
+    <div class="dm-avatar"><span>${escapeHtml(initial)}</span><i class="presence-dot ${escapeHtml(presence)}"></i></div>
+    <span class="dm-name">${escapeHtml(userName)}</span>
     ${getUnreadBadge(conversation.id)}
   `;
 
@@ -240,13 +241,14 @@ function renderDmUserSelectList(users) {
     const item = document.createElement('div');
     item.className = 'dm-user-item';
 
-    const initial = user.userName?.charAt(0).toUpperCase() || user.email.charAt(0).toUpperCase();
+    const email = user.email || '';
+    const initial = user.userName?.charAt(0).toUpperCase() || email.charAt(0).toUpperCase() || '?';
 
     item.innerHTML = `
-      <div class="user-avatar">${initial}</div>
+      <div class="user-avatar">${escapeHtml(initial)}</div>
       <div class="user-info">
-        <div class="user-name">${user.userName || user.email.split('@')[0]}</div>
-        <div class="user-email">${user.email}</div>
+        <div class="user-name">${escapeHtml(user.userName || email.split('@')[0])}</div>
+        <div class="user-email">${escapeHtml(email)}</div>
       </div>
     `;
 

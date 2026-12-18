@@ -44,6 +44,9 @@ async function bundle(isMinified = true) {
 
 await bundle();
 
+// Keep the source-tree bundle in sync so serving app/ directly never ships stale code
+cpSync('./dist/mikrochat.min.js', './app/mikrochat.min.js');
+
 /////////
 // CSS //
 /////////
@@ -89,10 +92,7 @@ const staticFiles = [
   'favicon-16.png',
   'favicon-32.png',
   'favicon.ico',
-  'manifest.json',
-  'manifest.webmanifest',
-  'offline.html',
-  'pwa.js'
+  'manifest.webmanifest'
 ];
 
 cpSync('./icons', './dist/icons', { recursive: true });

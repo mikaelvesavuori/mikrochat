@@ -98,7 +98,7 @@ describe('MikroChat Conversations', () => {
       );
       expect(conversationEvent).toBeDefined();
       expect(
-        (conversationEvent?.payload as Conversation).participants
+        (conversationEvent as { payload: Conversation }).payload.participants
       ).toContain(adminUser.id);
     });
 
@@ -178,7 +178,7 @@ describe('MikroChat Conversations', () => {
 
       const dmEvent = events.find((e) => e.type === 'NEW_DM_MESSAGE');
       expect(dmEvent).toBeDefined();
-      expect((dmEvent?.payload as Message).content).toBe('Test DM');
+      expect((dmEvent as { payload: Message }).payload.content).toBe('Test DM');
     });
 
     it('should update lastMessageAt on conversation when sending DM', async () => {
@@ -334,8 +334,8 @@ describe('MikroChat Conversations', () => {
       const deleteEvent = events.find((e) => e.type === 'DELETE_DM_MESSAGE');
       expect(deleteEvent).toBeDefined();
       expect(
-        (deleteEvent?.payload as { id: string; conversationId: string })
-          .conversationId
+        (deleteEvent as { payload: { id: string; conversationId: string } })
+          .payload.conversationId
       ).toBe(conversation.id);
     });
 

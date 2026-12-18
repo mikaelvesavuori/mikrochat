@@ -74,10 +74,13 @@ Message history and number of messages per channel are both configurable. See th
 The fastest way to get MikroChat running:
 
 ```bash
-curl -sSL -o mikrochat_app.zip https://releases.mikrosuite.com/mikrochat_app_latest.zip
-curl -sSL -o mikrochat_api.zip https://releases.mikrosuite.com/mikrochat_api_latest.zip
-unzip mikrochat_app.zip -d mikrochat_app
-unzip mikrochat_api.zip -d mikrochat_api
+curl -sSL -o mikrochat_app_latest.zip https://releases.mikrosuite.com/mikrochat_app_latest.zip
+curl -sSL -o mikrochat_api_latest.zip https://releases.mikrosuite.com/mikrochat_api_latest.zip
+curl -sSL -o mikrochat_SHA256SUMS.txt https://releases.mikrosuite.com/mikrochat_SHA256SUMS.txt
+grep -E 'mikrochat_(app|api)_latest\.zip' mikrochat_SHA256SUMS.txt > checked-sums.txt
+sha256sum -c checked-sums.txt
+unzip mikrochat_app_latest.zip -d mikrochat_app
+unzip mikrochat_api_latest.zip -d mikrochat_api
 ```
 
 See the [Installation](../getting-started/installation) guide for the full walkthrough.

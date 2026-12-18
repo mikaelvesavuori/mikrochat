@@ -44,7 +44,9 @@ export async function setupMessageEvents(channelId) {
 
   try {
     // Create new SSE connection
-    state.messageEventSource = new EventSource(`${API_BASE_URL}/events?token=${token}`);
+    state.messageEventSource = new EventSource(
+      `${API_BASE_URL}/events?token=${encodeURIComponent(token)}`
+    );
 
     // Connection opened successfully
     state.messageEventSource.onopen = function () {

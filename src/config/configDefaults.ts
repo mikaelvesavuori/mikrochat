@@ -38,6 +38,7 @@ export const configDefaults = () => {
     storage: {
       databaseDirectory: 'mikrochat_db',
       encryptionKey: process.env.STORAGE_KEY || '',
+      encryptionSalt: process.env.STORAGE_SALT || undefined,
       debug
     },
     server: {

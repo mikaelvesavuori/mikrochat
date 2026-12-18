@@ -162,15 +162,25 @@ export function initializeListeners() {
     }
   });
 
-  document.addEventListener('visibilitychange', () => {
+  document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') {
       if (state.messageEventSource) {
         state.messageEventSource.close();
         state.messageEventSource = null;
       }
-    } else if (document.visibilityState === 'visible') {
-      if (!state.messageEventSource && state.currentChannelId) {
-        setupMessageEvents(state.currentChannelId);
+      return;
+    }
+
+    if (document.visibilityState === 'visible') {
+      if (!state.messageEventSource) {
+        if (state.viewMode === 'dm' && state.currentConversationId) {
+          const { loadDMMessagesForConversation } = await import('./dmMessages.mjs');
+          await loadDMMessagesForConversation(state.currentConversationId);
+        } else if (state.currentChannelId) {
+          const { loadMessagesForChannel } = await import('./messages.mjs');
+          await loadMessagesForChannel(state.currentChannelId);
+          await setupMessageEvents(state.currentChannelId);
+        }
       }
     }
   });
@@ -338,6 +348,9 @@ export function initializeListeners() {
   closeReactionModal?.addEventListener('click', () => closeReactionPicker());
 
   // Image listeners
+  document.getElementById('attach-image-btn')?.addEventListener('click', () => imageUpload?.click());
+  document.getElementById('attach-file-btn')?.addEventListener('click', () => fileUpload?.click());
+
   imageUpload?.addEventListener('change', (e) => {
     if (e.target.files.length > 0) {
       handleAddImages(e.target.files);

@@ -51,7 +51,6 @@ export const menuToggle = document.getElementById('menu-toggle');
 export const messageInput = document.getElementById('message-input');
 export const mentionSuggestions = document.getElementById('mention-suggestions');
 export const messagesArea = document.getElementById('messages-area');
-export const passwordInput = document.getElementById('password');
 export const previewImage = document.getElementById('preview-image');
 export const sendButton = document.getElementById('send-button');
 export const searchButton = document.getElementById('search-button');

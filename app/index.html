@@ -21,21 +21,18 @@
 
     <link rel="manifest" href="/manifest.webmanifest">
 
-    <!--
     <meta http-equiv="Content-Security-Policy" content="
       default-src 'self';
       script-src 'self';
-      connect-src 'self' http://127.0.0.1:3000;
-      img-src 'self' data:;
+      connect-src 'self' http: https: ws: wss:;
+      img-src 'self' data: blob:;
       style-src 'self' 'unsafe-inline';
       font-src 'self';
       frame-src 'none';
       object-src 'none';
       base-uri 'self';
       form-action 'self';
-      upgrade-insecure-requests;
     ">
-    -->
   </head>
 
   <body>
@@ -206,11 +203,11 @@
         </div>
 
         <div class="auth-toggle" id="auth-toggle" style="display: none;">
-          <a href="#" id="auth-toggle-link"></a>
+          <button type="button" class="auth-link-button" id="auth-toggle-link"></button>
         </div>
 
         <div class="auth-forgot-password" id="auth-forgot-password" style="display: none;">
-          <a href="#" id="auth-forgot-password-link">Forgot password?</a>
+          <button type="button" class="auth-link-button" id="auth-forgot-password-link">Forgot password?</button>
         </div>
       </div>
 
@@ -222,24 +219,7 @@
         </div>
         <div id="password-reset-sent-message" class="auth-result-message"></div>
         <div class="auth-back">
-          <a href="" id="back-to-login-from-reset"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"></use></svg> Back</a>
-        </div>
-      </div>
-
-      <!-- Password screen (initially hidden) -->
-      <div class="auth-form" id="password-form" style="display: none;">
-        <div class="auth-brand">MikroChat</div>
-        <div class="auth-copy">
-          <h2>Enter password</h2>
-          <p>Please enter your password to continue.</p>
-        </div>
-        <div class="form-group auth-field">
-          <label for="password">Password</label>
-          <input type="password" id="password" autocomplete="current-password" placeholder="Your password">
-        </div>
-        <button type="button" class="btn auth-submit" id="password-btn">Continue</button>
-        <div class="auth-back">
-          <a href="" id="back-to-email"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"></use></svg> Back</a>
+          <button type="button" id="back-to-login-from-reset" class="auth-link-button"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"></use></svg> Back</button>
         </div>
       </div>
 
@@ -251,7 +231,7 @@
         </div>
         <div id="magic-link-sent-message" class="auth-result-message"></div>
         <div class="auth-back">
-          <a href="" id="back-to-email-from-magic"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"></use></svg> Back</a>
+          <button type="button" id="back-to-email-from-magic" class="auth-link-button"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"></use></svg> Back</button>
         </div>
       </div>
 
@@ -305,12 +285,12 @@
             <textarea class="message-input" id="message-input" placeholder="Type a message..." rows="1"></textarea>
             <div class="mention-suggestions" id="mention-suggestions" style="display:none"></div>
             <div class="message-attachments">
-              <label for="image-upload" class="attach-image" title="Upload image"><svg class="icon" aria-hidden="true"><use href="#icon-camera"></use></svg></label>
+              <button type="button" class="attach-image" id="attach-image-btn" title="Upload image" aria-label="Upload image"><svg class="icon" aria-hidden="true"><use href="#icon-camera"></use></svg></button>
               <input type="file" id="image-upload" accept="image/jpeg,image/png,image/webp" multiple
-                style="display:none">
-              <label for="file-upload" class="attach-file" title="Attach file"><svg class="icon" aria-hidden="true"><use href="#icon-paper-clip"></use></svg></label>
+                style="display:none" aria-hidden="true" tabindex="-1">
+              <button type="button" class="attach-file" id="attach-file-btn" title="Attach file" aria-label="Attach file"><svg class="icon" aria-hidden="true"><use href="#icon-paper-clip"></use></svg></button>
               <input type="file" id="file-upload"
-                accept=".pdf,.txt,.md,.csv,.json,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx" multiple style="display:none">
+                accept=".pdf,.txt,.md,.csv,.json,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx" multiple style="display:none" aria-hidden="true" tabindex="-1">
             </div><button class="send-button" id="send-button"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-right"></use></svg></button>
           </div>
         </div>
@@ -432,24 +412,24 @@
         </div>
 
         <div class="settings-layout">
-          <nav class="settings-nav" aria-label="Server settings sections">
-            <button class="settings-nav-item active" type="button" data-settings-view="general" aria-selected="true">
+          <div class="settings-nav" role="tablist" aria-label="Server settings sections">
+            <button role="tab" class="settings-nav-item active" type="button" data-settings-view="general" aria-selected="true">
               <svg class="icon" aria-hidden="true"><use href="#icon-cog-6-tooth"></use></svg>
               <span>General</span>
             </button>
-            <button class="settings-nav-item" type="button" data-settings-view="users" aria-selected="false">
+            <button role="tab" class="settings-nav-item" type="button" data-settings-view="users" aria-selected="false">
               <svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg>
               <span>Users</span>
             </button>
-            <button class="settings-nav-item admin-only" type="button" data-settings-view="webhooks" aria-selected="false">
+            <button role="tab" class="settings-nav-item admin-only" type="button" data-settings-view="webhooks" aria-selected="false">
               <svg class="icon" aria-hidden="true"><use href="#icon-link"></use></svg>
               <span>Webhooks</span>
             </button>
-            <button class="settings-nav-item admin-only" type="button" data-settings-view="audit" aria-selected="false">
+            <button role="tab" class="settings-nav-item admin-only" type="button" data-settings-view="audit" aria-selected="false">
               <svg class="icon" aria-hidden="true"><use href="#icon-clipboard-document-list"></use></svg>
               <span>Audit Log</span>
             </button>
-          </nav>
+          </div>
 
           <div class="settings-panels">
             <section class="settings-view active" data-settings-view="general">
@@ -620,8 +600,6 @@
 
     <script src="config.js"></script>
     <script src="mikrochat.min.js" defer></script>
-
-    <script src="pwa.js" defer></script>
   </body>
 
 </html>

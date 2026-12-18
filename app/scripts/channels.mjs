@@ -1,5 +1,5 @@
 import { state } from './state.mjs';
-import { channelsList, currentChannelName } from './dom.mjs';
+import { channelsList, currentChannelName, messagesArea } from './dom.mjs';
 import { apiRequest } from './api.mjs';
 import { showToast, renderChannelItem, updateDocumentTitle } from './ui.mjs';
 import { loadMessagesForChannel } from './messages.mjs';
@@ -39,6 +39,7 @@ export async function loadChannels() {
     return channels;
   } catch (_error) {
     showToast('Failed to load channels', 'error');
+    return [];
   }
 }
 
@@ -115,11 +116,25 @@ export async function createChannel(name, options = {}) {
  * @description Delete a channel and then navigate directly to the first ("General") channel.
  */
 export async function deleteChannel(channelId) {
+  const deletedActiveChannel = state.currentChannelId === channelId;
+
   try {
     await apiRequest(`/channels/${channelId}`, 'DELETE');
     showToast('Channel deleted successfully');
     const channels = await loadChannels();
-    await selectChannel(channels[0].id, channels[0].name);
+
+    if (!deletedActiveChannel) return;
+
+    const next = channels[0];
+    if (next) {
+      await selectChannel(next.id, next.name);
+      return;
+    }
+
+    // No channels left (cannot normally happen — the General channel is protected)
+    state.currentChannelId = null;
+    messagesArea.innerHTML = '';
+    currentChannelName.textContent = 'No channels';
   } catch (error) {
     showToast(error.message || 'Failed to delete channel', 'error');
     throw error;

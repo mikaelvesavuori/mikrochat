@@ -102,6 +102,16 @@ export async function startServer(settings: ServerSettings) {
   function imageFetchResponse(c: Context) {
     try {
       const storedImage = serveImage(c.params.filename, c.query.size === 'thumb');
+
+      const headers: Record<string, string> = {
+        'X-Content-Type-Options': 'nosniff'
+      };
+      if (storedImage.contentType === 'image/svg+xml') {
+        // Prevent scripts embedded in SVGs from executing in this origin
+        headers['Content-Security-Policy'] = "script-src 'none'; style-src 'unsafe-inline'";
+      }
+      for (const [name, value] of Object.entries(headers)) c.res?.setHeader?.(name, value);
+
       return c.binary(storedImage.buffer, storedImage.contentType);
     } catch (error) {
       if (error instanceof ImageStorageError) return c.json({ error: error.message }, error.status);
@@ -187,7 +197,7 @@ export async function startServer(settings: ServerSettings) {
         role: user.isAdmin ? 'admin' : 'user'
       });
 
-      return c.json({ user, token }, 200);
+      return c.json({ user: MikroChat.sanitizeUser(user), token }, 200);
     });
   }
 
@@ -457,7 +467,7 @@ export async function startServer(settings: ServerSettings) {
             const error = c.query.error;
             if (error) {
               const description = c.query.error_description || 'Authentication was denied';
-              return c.redirect(`${appUrl}/?oauth_error=${encodeURIComponent(description)}`, 302);
+              return c.redirect(`${appUrl}/#oauth_error=${encodeURIComponent(description)}`, 302);
             }
 
             // Validate CSRF state
@@ -465,14 +475,14 @@ export async function startServer(settings: ServerSettings) {
             const code = c.query.code;
             if (!state || !code)
               return c.redirect(
-                `${appUrl}/?oauth_error=${encodeURIComponent('Missing state or authorization code')}`,
+                `${appUrl}/#oauth_error=${encodeURIComponent('Missing state or authorization code')}`,
                 302
               );
 
             const validation = oauthSecurity.validateState(state as string, ip, providerId);
             if (!validation.valid)
               return c.redirect(
-                `${appUrl}/?oauth_error=${encodeURIComponent(validation.error || 'Invalid OAuth callback')}`,
+                `${appUrl}/#oauth_error=${encodeURIComponent(validation.error || 'Invalid OAuth callback')}`,
                 302
               );
 
@@ -484,7 +494,7 @@ export async function startServer(settings: ServerSettings) {
 
             if (!user && isInviteRequired) {
               return c.redirect(
-                `${appUrl}/?oauth_error=${encodeURIComponent('User not found. You must be invited before signing in with OAuth.')}`,
+                `${appUrl}/#oauth_error=${encodeURIComponent('User not found. You must be invited before signing in with OAuth.')}`,
                 302
               );
             }
@@ -503,10 +513,10 @@ export async function startServer(settings: ServerSettings) {
               refresh_token: result.refreshToken,
               expires_in: String(result.expiresIn)
             });
-            return c.redirect(`${appUrl}/?${oauthParams.toString()}`, 302);
+            return c.redirect(`${appUrl}/#${oauthParams.toString()}`, 302);
           } catch (error) {
             const message = error instanceof Error ? error.message : 'OAuth authentication failed';
-            return c.redirect(`${appUrl}/?oauth_error=${encodeURIComponent(message)}`, 302);
+            return c.redirect(`${appUrl}/#oauth_error=${encodeURIComponent(message)}`, 302);
           }
         });
       }
@@ -543,12 +553,15 @@ export async function startServer(settings: ServerSettings) {
    */
   server.post('/auth/refresh', async (c: Context) => {
     const body = c.body;
+    const token = body?.refreshToken;
+    if (!token) return c.json({ error: 'Refresh token is required' }, 400);
 
-    const token = body.refreshToken;
-
-    const result = await auth.refreshAccessToken(token);
-
-    return c.json(result, 200);
+    try {
+      const result = await auth.refreshAccessToken(token);
+      return c.json(result, 200);
+    } catch {
+      return c.json({ error: 'Invalid or expired refresh token' }, 401);
+    }
   });
 
   /**
@@ -560,7 +573,12 @@ export async function startServer(settings: ServerSettings) {
 
     const body = c.body;
     const token = authHeader.split(' ')[1];
-    const payload = auth.verify(token);
+    let payload: ReturnType<typeof auth.verify>;
+    try {
+      payload = auth.verify(token);
+    } catch {
+      return c.json({ error: 'Invalid token' }, 401);
+    }
     const user = { email: payload.sub };
 
     const result = await auth.getSessions({ body, user });
@@ -577,7 +595,12 @@ export async function startServer(settings: ServerSettings) {
 
     const body = c.body;
     const token = authHeader.split(' ')[1];
-    const payload = auth.verify(token);
+    let payload: ReturnType<typeof auth.verify>;
+    try {
+      payload = auth.verify(token);
+    } catch {
+      return c.json({ error: 'Invalid token' }, 401);
+    }
     const user = { email: payload.sub };
 
     const result = await auth.revokeSessions({ body, user });
@@ -1570,26 +1593,10 @@ export async function startServer(settings: ServerSettings) {
       const user = c.state.user;
       if (!user) return c.json({ error: 'Unauthorized' }, 401);
 
-      const conversationId = c.params.conversationId;
+      const canAccess = await chat.canUserAccessImage(c.params.filename, user.id);
+      if (!canAccess) return c.json({ error: 'Image not found' }, 404);
 
-      try {
-        // Verify user is participant in conversation
-        const conversation = await chat.getConversationById(conversationId);
-        if (!conversation) return c.json({ error: 'Conversation not found' }, 404);
-
-        if (!conversation.participants.includes(user.id))
-          return c.json({ error: 'You are not a participant in this conversation' }, 403);
-
-        return imageFetchResponse(c);
-      } catch (error) {
-        return c.json(
-          {
-            success: false,
-            error: error instanceof Error ? error.message : 'Image fetch failed'
-          },
-          500
-        );
-      }
+      return imageFetchResponse(c);
     }
   );
 
@@ -1617,8 +1624,8 @@ export async function startServer(settings: ServerSettings) {
     const user = c.state.user;
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
 
-    const canAccess = await chat.canUserAccessChannel(c.params.channelId, user.id);
-    if (!canAccess) return c.json({ error: 'You do not have access to this channel' }, 403);
+    const canAccess = await chat.canUserAccessImage(c.params.filename, user.id);
+    if (!canAccess) return c.json({ error: 'Image not found' }, 404);
 
     return imageFetchResponse(c);
   });

@@ -1,7 +1,7 @@
 {
   "name": "mikrochat",
   "description": "The minimalist chat app that's all yours",
-  "version": "3.0.2",
+  "version": "3.1.0",
   "author": "Mikael Vesavuori",
   "license": "MIT",
   "keywords": [
@@ -67,27 +67,27 @@
     "docs:install": "npm --prefix docs ci"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.4.15",
-    "@types/node": "25",
-    "@vitest/coverage-v8": "4",
-    "concurrently": "latest",
-    "esbuild": "latest",
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "concurrently": "^10.1.0",
+    "esbuild": "^0.28.2",
     "html-minifier-terser": "7",
     "http-server": "14",
     "husky": "9.1.7",
-    "license-checker-rseidelsohn": "4",
-    "lightningcss": "1",
-    "tsx": "4",
-    "typescript": "6",
-    "vitest": "4",
-    "wrangler": "4"
+    "license-checker-rseidelsohn": "^5.0.1",
+    "lightningcss": "^1.33.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0"
   },
   "dependencies": {
     "mikroauth": "1",
     "mikroconf": "1",
     "mikroid": "1",
     "mikroserve": "1",
-    "pikodb": "1"
+    "pikodb": "^2.0.0"
   },
   "engines": {
     "node": ">=24.0.0"

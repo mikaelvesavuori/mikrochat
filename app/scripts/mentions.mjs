@@ -22,7 +22,7 @@ export async function updateMentionSuggestions() {
   const query = match[1].toLowerCase();
   const users = Array.from(state.userCache.values())
     .filter((user) => user.id !== state.currentUser?.id)
-    .filter((user) => user.userName.toLowerCase().includes(query))
+    .filter((user) => (user.userName || '').toLowerCase().includes(query))
     .slice(0, 6);
 
   const broadcast = ['channel', 'here']

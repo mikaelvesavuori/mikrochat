@@ -5,6 +5,7 @@ import { showToast, showLoading, hideLoading } from './ui.mjs';
 import { getInitials, formatTime } from './utils.mjs';
 import { getAuthMode, hasEmailConfig } from './runtime-config.mjs';
 import { icon } from './icons.mjs';
+import { escapeHtml } from './utils.mjs';
 
 /**
  * @description Get all users on the server.
@@ -36,10 +37,11 @@ export async function loadUsers() {
 
         const isOtherUser = user.id !== state.currentUser.id;
 
+        const email = user.email || '';
         userItem.innerHTML = `
-          <div class="user-avatar">${getInitials(user.userName || user.email.split('@')[0])}</div>
+          <div class="user-avatar">${escapeHtml(getInitials(user.userName || email.split('@')[0] || '?'))}</div>
           <div class="user-info">
-            <div class="user-email">${user.email}</div>
+            <div class="user-email">${escapeHtml(email)}</div>
             <div class="role-badge ${user.isAdmin ? 'admin-role' : 'regular-role'}">${user.isAdmin ? 'Admin' : 'User'}</div>
             <div class="user-created">Added ${formatTime(new Date(user.createdAt))}</div>
           </div>

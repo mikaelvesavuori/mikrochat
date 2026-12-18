@@ -11,7 +11,11 @@ const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 16;
 const AUTH_TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
-const SALT = 'mikrochat';
+// NOTE: This default salt is kept for backwards compatibility with existing
+// encrypted databases. New deployments should pass a custom random `salt`
+// to the constructor. Changing the salt on an existing database makes current
+// values unreadable.
+const DEFAULT_SALT = 'mikrochat';
 
 /**
  * @description Wraps a `DatabaseOperations` instance with AES-256-GCM encryption.
@@ -22,9 +26,9 @@ export class EncryptedDatabase implements DatabaseOperations {
   private readonly inner: DatabaseOperations;
   private readonly derivedKey: Buffer;
 
-  constructor(inner: DatabaseOperations, encryptionKey: string) {
+  constructor(inner: DatabaseOperations, encryptionKey: string, salt: string = DEFAULT_SALT) {
     this.inner = inner;
-    this.derivedKey = scryptSync(encryptionKey, SALT, KEY_LENGTH);
+    this.derivedKey = scryptSync(encryptionKey, salt, KEY_LENGTH);
   }
 
   async get<T>(key: string): Promise<T | null> {

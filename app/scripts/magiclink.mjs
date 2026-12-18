@@ -1,6 +1,5 @@
 import { getUrlParams } from './url.mjs';
 import { verifyToken } from './auth.mjs';
-import { storage } from './storage.mjs';
 
 /**
  * @description Checks if the current URL looks to be a magic link URL,
@@ -24,12 +23,8 @@ export async function verifyMagicLink() {
       token: tokenParam
     });
 
-    const { accessToken, refreshToken } = response;
-
-    await storage.setItem('accessToken', accessToken);
-    await storage.setItem('refreshToken', refreshToken);
-
-    return true;
+    // verifyToken persists the tokens; treat a falsy or incomplete response as failure
+    return Boolean(response && response.accessToken);
   } catch (error) {
     console.log('Magic link verification error:', error);
     return false;

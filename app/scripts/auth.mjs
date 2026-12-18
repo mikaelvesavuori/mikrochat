@@ -13,10 +13,19 @@ import { getUrlParams } from './url.mjs';
  */
 export async function saveTokens(tokens) {
   try {
+    if (!tokens?.accessToken) throw new Error('No access token provided');
+
     await storage.removeItem('token');
     await storage.setItem('accessToken', tokens.accessToken);
-    await storage.setItem('refreshToken', tokens.refreshToken);
-    await storage.setItem('exp', Date.now() + tokens.exp * 1000);
+
+    if (tokens.refreshToken) await storage.setItem('refreshToken', tokens.refreshToken);
+    else await storage.removeItem('refreshToken');
+
+    const expiresInSeconds = Number(tokens.exp);
+    const expiresAt = Number.isFinite(expiresInSeconds)
+      ? Date.now() + expiresInSeconds * 1000
+      : Date.now() + 900 * 1000;
+    await storage.setItem('exp', expiresAt);
 
     return true;
   } catch (error) {
@@ -119,15 +128,14 @@ export async function getUserInfo() {
   if (!user) return;
 
   const tokenData = parseToken(token);
-  if (!tokenData) return;
 
   return {
     id: user.id,
     userName: user.userName,
-    email: user.sub,
+    email: user.email,
     isAdmin: user.isAdmin,
-    lastLogin: tokenData.lastLogin,
-    metadata: tokenData.metadata
+    lastLogin: tokenData?.lastLogin,
+    metadata: tokenData?.metadata
   };
 }
 
@@ -155,10 +163,23 @@ export async function verifyToken(urlParams) {
   }
 }
 
+let refreshPromise = null;
+
 /**
- * @description Refreshes the user's tokens.
+ * @description Refresh the user's tokens. Concurrent calls share a single
+ * in-flight request so parallel API calls don't trigger a refresh stampede.
  */
 export async function refreshTokens() {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = doRefreshTokens().finally(() => {
+    refreshPromise = null;
+  });
+
+  return refreshPromise;
+}
+
+async function doRefreshTokens() {
   const { apiRequest } = await import('./api.mjs');
   const refreshToken = await getRefreshToken();
   if (!refreshToken) throw new Error('No refresh token available');
@@ -183,18 +204,20 @@ export async function signout() {
   const { apiRequest } = await import('./api.mjs');
   const { accessToken, refreshToken } = await getTokens();
 
-  // If there is a lack of tokens, let's defensively sign out the user; likely to be dev mode
-  if (!accessToken || !refreshToken) {
-    cleanup();
-    return;
+  try {
+    // If there is a lack of tokens, let's defensively sign out the user; likely to be dev mode
+    if (accessToken && refreshToken) {
+      const result = await apiRequest('/auth/logout', 'POST', {
+        refreshToken
+      });
+      if (result?.error) throw new Error('Failed to logout');
+    }
+  } catch (error) {
+    // Even if the server call fails, we still want to clear local state
+    console.error('Logout request failed:', error);
+  } finally {
+    await cleanup();
   }
-
-  await apiRequest('/auth/logout', 'POST', {
-    refreshToken
-  }).then((res) => {
-    if (res.error) throw new Error('Failed to logout');
-    cleanup();
-  });
 }
 
 /**
@@ -203,7 +226,8 @@ export async function signout() {
 export async function cleanup() {
   const { showToast } = await import('./ui.mjs');
 
-  storage.clear();
+  // Remove only auth-related keys; leave user preferences (theme, last channel) intact
+  await clearTokens();
 
   state.currentUser = null;
 
@@ -350,6 +374,9 @@ export async function handleDevModeSignIn(email) {
   const { apiRequest } = await import('./api.mjs');
   const { showToast, showAppScreen } = await import('./ui.mjs');
 
+  // Ensure no stale session tokens leak into a dev-mode session
+  await clearTokens();
+
   const response = await apiRequest('/auth/dev-login', 'POST', { email });
   await storage.setItem('token', response.token);
   state.currentUser = response.user;
@@ -362,9 +389,14 @@ export async function handleDevModeSignIn(email) {
  * @description Handle signing users when using magic links.
  */
 export async function handleMagicLinkSignIn() {
-  const { showToast, showAppScreen } = await import('./ui.mjs');
+  const { showToast, showAppScreen, showAuthScreen } = await import('./ui.mjs');
 
-  await verifyMagicLink();
+  const success = await verifyMagicLink();
+  if (!success) {
+    showToast('The magic link is invalid or has expired', 'error');
+    return await showAuthScreen();
+  }
+
   showToast('Successfully logged in!');
   return await showAppScreen();
 }

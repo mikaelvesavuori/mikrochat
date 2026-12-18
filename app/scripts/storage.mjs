@@ -3,6 +3,10 @@ export const storage = {
     return localStorage.getItem(key);
   },
   async setItem(key, value) {
+    if (value === undefined || value === null) {
+      console.warn(`Refusing to store "${key}": value is ${value}`);
+      return;
+    }
     localStorage.setItem(key, String(value));
   },
   async removeItem(key) {

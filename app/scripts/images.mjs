@@ -353,13 +353,25 @@ export async function openImagePreview(imageUrl) {
   previewImage.src = ''; // Clear current image
   imagePreviewModal.classList.add('active');
 
+  // Revoke any previous object URL to avoid leaking memory
+  const previousObjectUrl = previewImage.getAttribute('data-object-url');
+  if (previousObjectUrl) {
+    URL.revokeObjectURL(previousObjectUrl);
+    previewImage.removeAttribute('data-object-url');
+  }
+
+  // Remove any leftover error message
+  const existingError = imagePreviewModal.querySelector('.image-error');
+  if (existingError) existingError.remove();
+
   // Show loading indicator in the preview
   previewImage.style.display = 'none';
   const loadingIndicator = document.createElement('div');
   loadingIndicator.className = 'loading-spinner';
-  imagePreviewModal
-    .querySelector('.image-preview-container')
-    .appendChild(loadingIndicator);
+  const container = imagePreviewModal.querySelector('.image-preview-container');
+  // Clear out any stale spinners from previous attempts
+  for (const spinner of container.querySelectorAll('.loading-spinner')) spinner.remove();
+  container.appendChild(loadingIndicator);
 
   // Fetch image with authentication
   await getAccessToken().then((token) => {
@@ -388,8 +400,18 @@ export async function openImagePreview(imageUrl) {
       .catch((error) => {
         console.error('Error fetching preview image:', error);
         previewImage.style.display = 'none';
-        imagePreviewModal.querySelector('.image-preview-container').innerHTML =
-          '<div class="image-error">Failed to load image</div>';
+
+        const spinner = imagePreviewModal.querySelector('.loading-spinner');
+        if (spinner) spinner.remove();
+
+        const container = imagePreviewModal.querySelector('.image-preview-container');
+        let errorEl = container.querySelector('.image-error');
+        if (!errorEl) {
+          errorEl = document.createElement('div');
+          errorEl.className = 'image-error';
+          container.appendChild(errorEl);
+        }
+        errorEl.textContent = 'Failed to load image';
       });
   });
 }

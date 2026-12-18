@@ -3,6 +3,7 @@ import { pinsList, pinsModal } from './dom.mjs';
 import { apiRequest } from './api.mjs';
 import { showToast } from './ui.mjs';
 import { formatMessageTime } from './messages.mjs';
+import { escapeHtml } from './utils.mjs';
 
 export async function openPinsModal() {
   if (!pinsModal || !pinsList) return;
@@ -36,7 +37,7 @@ function renderPins(messages) {
     item.type = 'button';
     item.className = 'pin-result';
     item.innerHTML = `
-      <span class="pin-result-meta">${message.author?.userName || 'Someone'} · ${formatMessageTime(message.createdAt)}</span>
+      <span class="pin-result-meta">${escapeHtml(message.author?.userName || 'Someone')} · ${formatMessageTime(message.createdAt)}</span>
       <span class="pin-result-text"></span>
     `;
     item.querySelector('.pin-result-text').textContent =

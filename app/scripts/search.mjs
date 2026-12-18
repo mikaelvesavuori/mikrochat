@@ -5,6 +5,7 @@ import { showToast } from './ui.mjs';
 import { selectChannel } from './channels.mjs';
 import { selectConversation } from './conversations.mjs';
 import { formatMessageTime } from './messages.mjs';
+import { escapeHtml } from './utils.mjs';
 
 let searchTimer = null;
 
@@ -60,23 +61,24 @@ function renderSearchResults(messages) {
     item.dataset.messageId = message.id;
     item.dataset.channelId = message.channelId;
 
-    const location = message.channelId.startsWith('dm:')
+    const channelId = message.channelId || '';
+    const location = channelId.startsWith('dm:')
       ? 'Direct message'
-      : `#${state.channelCache.get(message.channelId)?.name || 'channel'}`;
+      : `#${state.channelCache.get(channelId)?.name || 'channel'}`;
 
     item.innerHTML = `
-      <span class="search-result-meta">${location} · ${message.author?.userName || 'Someone'} · ${formatMessageTime(message.createdAt)}</span>
+      <span class="search-result-meta">${escapeHtml(location)} · ${escapeHtml(message.author?.userName || 'Someone')} · ${formatMessageTime(message.createdAt)}</span>
       <span class="search-result-text"></span>
     `;
     item.querySelector('.search-result-text').textContent =
       message.content || message.attachments?.[0]?.originalName || 'Attachment';
 
     item.addEventListener('click', async () => {
-      if (message.channelId.startsWith('dm:')) {
-        await selectConversation(message.channelId);
+      if (channelId.startsWith('dm:')) {
+        await selectConversation(channelId);
       } else {
-        const channel = state.channelCache.get(message.channelId);
-        await selectChannel(message.channelId, channel?.name || 'Channel');
+        const channel = state.channelCache.get(channelId);
+        await selectChannel(channelId, channel?.name || 'Channel');
       }
 
       searchModal.classList.remove('active');

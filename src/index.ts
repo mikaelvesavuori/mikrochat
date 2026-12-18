@@ -29,7 +29,8 @@ async function start() {
   const authStorageProvider = new AuthStorageProvider(db);
   const chatStorageProvider = new ChatStorageProvider(
     db,
-    configWithEmailTemplates.storage.encryptionKey || undefined
+    configWithEmailTemplates.storage.encryptionKey || undefined,
+    configWithEmailTemplates.storage.encryptionSalt || undefined
   );
   const authMode = configWithEmailTemplates.auth.authMode || 'magic-link';
   const hasEmailConfig = !!configWithEmailTemplates.email?.host;
@@ -48,6 +49,9 @@ async function start() {
     chatStorageProvider
   );
 
+  // Wait for the initial setup (admin user, General channel) to complete
+  await chat.ready;
+
   await startServer({
     config: configWithEmailTemplates.server,
     auth,
@@ -63,9 +67,33 @@ async function start() {
 function getConfig() {
   const config = new MikroConf(mikrochatOptions).get();
 
-  if (config.auth.debug) console.log('Using configuration:', config);
+  if (config.auth.debug)
+    console.log('Using configuration:', redactSecrets(config as CombinedConfiguration));
 
   return config;
 }
 
-start();
+/**
+ * @description Redact sensitive values before printing the configuration
+ * to logs. Returns a deep copy with secrets replaced.
+ */
+function redactSecrets(config: CombinedConfiguration): Record<string, unknown> {
+  const clone = JSON.parse(JSON.stringify(config));
+
+  const mask = (target: Record<string, unknown> | undefined, key: string) => {
+    if (target && typeof target[key] === 'string' && target[key]) target[key] = '••••••••';
+  };
+
+  mask(clone.auth, 'jwtSecret');
+  mask(clone.storage, 'encryptionKey');
+  mask(clone.storage, 'encryptionSalt');
+  mask(clone.email, 'password');
+  mask(clone.chat?.initialUser, 'password');
+
+  return clone;
+}
+
+start().catch((error) => {
+  console.error('Failed to start MikroChat:', error);
+  process.exit(1);
+});

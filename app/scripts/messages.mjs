@@ -12,7 +12,7 @@ import {
   renderReaction,
   updateQuotedMessageUI
 } from './ui.mjs';
-import { sanitizeInput, formatDate, formatTime, getInitials, parseMarkdown } from './utils.mjs';
+import { formatDate, formatTime, getInitials, parseMarkdown, escapeHtml, mapOutsideHtmlTags } from './utils.mjs';
 import { clearPendingUploads, createImageUploadPayload } from './images.mjs';
 import { uploadPendingFiles, formatAttachmentSize } from './files.mjs';
 import { processReactions } from './reactions.mjs';
@@ -26,18 +26,18 @@ import { icon } from './icons.mjs';
  * data on the wrapping message.
  */
 export async function sendMessage(content) {
-  const sanitizedContent = sanitizeInput(content);
+  const messageContent = content || '';
 
   if (
-    !sanitizedContent.trim() &&
+    !messageContent.trim() &&
     state.pendingUploads.length === 0 &&
     state.pendingFiles.length === 0
   )
     return;
 
-  if (sanitizedContent.length > MAX_CONTENT_LENGTH) {
+  if (messageContent.length > MAX_CONTENT_LENGTH) {
     showToast(
-      `Message too long. Your message is ${sanitizedContent.length} characters long and we support up to ${MAX_CONTENT_LENGTH} characters.`,
+      `Message too long. Your message is ${messageContent.length} characters long and we support up to ${MAX_CONTENT_LENGTH} characters.`,
       'error'
     );
     return;
@@ -57,7 +57,7 @@ export async function sendMessage(content) {
       }
 
       const attachments = state.pendingFiles.length > 0 ? await uploadPendingFiles() : [];
-      const message = await sendDMMessage(sanitizedContent, uploadedImages, attachments);
+      const message = await sendDMMessage(messageContent, uploadedImages, attachments);
       if (message) appendDMMessage(message);
     } catch (error) {
       showToast(error.message || 'Failed to send message', 'error');
@@ -75,7 +75,7 @@ export async function sendMessage(content) {
     const attachments = state.pendingFiles.length > 0 ? await uploadPendingFiles() : [];
 
     const data = {
-      content: sanitizedContent,
+      content: messageContent,
       attachments,
       quotedMessageId: state.quotedMessage?.id
     };
@@ -284,7 +284,7 @@ export function renderAttachmentsInMessage(messageId, attachments) {
     fileLink.rel = 'noopener';
     fileLink.innerHTML = `
       <span class="message-file-icon">${icon('paper-clip', 'icon file-icon')}</span>
-      <span class="message-file-name">${attachment.originalName}</span>
+      <span class="message-file-name">${escapeHtml(attachment.originalName)}</span>
       <span class="message-file-size">${formatAttachmentSize(attachment.size)}</span>
     `;
     fileLink.addEventListener('click', (event) => {
@@ -298,7 +298,7 @@ export function renderAttachmentsInMessage(messageId, attachments) {
 async function downloadAttachment(attachment) {
   try {
     const token = await getAccessToken();
-    const response = await fetch(`${API_BASE_URL}/files/${attachment.filename}`, {
+    const response = await fetch(`${API_BASE_URL}/files/${encodeURIComponent(attachment.filename)}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     });
     if (!response.ok) throw new Error('File download failed');
@@ -343,14 +343,14 @@ export function createMessageQuoteHtml(message) {
   const quotedMessage = getQuotedMessageFor(message);
   const quoteText = quotedMessage ? getQuoteText(quotedMessage) : 'Quoted message';
 
-  return `<div class="message-quote" data-quoted-message-id="${message.quotedMessageId}">${icon('arrow-uturn-left', 'icon quote-icon')}<span>${quoteText}</span></div>`;
+  return `<div class="message-quote" data-quoted-message-id="${escapeHtml(message.quotedMessageId)}">${icon('arrow-uturn-left', 'icon quote-icon')}<span>${escapeHtml(quoteText)}</span></div>`;
 }
 
 export function refreshQuotePreviewsForMessage(messageId) {
   const quotedMessage = state.messageCache.get(messageId);
   if (!quotedMessage) return;
 
-  const quoteText = `${icon('arrow-uturn-left', 'icon quote-icon')}<span>${getQuoteText(quotedMessage)}</span>`;
+  const quoteText = `${icon('arrow-uturn-left', 'icon quote-icon')}<span>${escapeHtml(getQuoteText(quotedMessage))}</span>`;
   const quoteElements = document.querySelectorAll('.message-quote[data-quoted-message-id]');
 
   for (const element of quoteElements) {
@@ -375,25 +375,21 @@ export function createMessageContent(message) {
   const quoteHtml = createMessageQuoteHtml(message);
 
   if (message.content) {
-    let formattedContent = parseMarkdown(message.content);
-    formattedContent = linkifyUrls(formattedContent);
-    formattedContent = linkifyChannels(formattedContent);
-    formattedContent = linkifyMentions(formattedContent);
-    textContent = `<div class="message-text">${formattedContent}</div>`;
+    textContent = `<div class="message-text">${formatMessageContent(message.content)}</div>`;
   }
 
   const threadBadgeHtml = message.threadMeta
-    ? `<div class="thread-badge" data-thread-id="${message.id}">
-        <span class="thread-badge-count">${message.threadMeta.replyCount} ${message.threadMeta.replyCount === 1 ? 'reply' : 'replies'}</span>
-        <span class="thread-badge-last">Last reply by ${message.threadMeta.lastReplyBy?.userName || 'Someone'}</span>
+    ? `<div class="thread-badge" data-thread-id="${escapeHtml(message.id)}">
+        <span class="thread-badge-count">${Number(message.threadMeta.replyCount) || 0} ${Number(message.threadMeta.replyCount) === 1 ? 'reply' : 'replies'}</span>
+        <span class="thread-badge-last">Last reply by ${escapeHtml(message.threadMeta.lastReplyBy?.userName || 'Someone')}</span>
       </div>`
     : '';
 
   return `
-  <div class="message-avatar">${avatarInitials}</div>
+  <div class="message-avatar">${escapeHtml(avatarInitials)}</div>
   <div class="message-content">
     <div class="message-header">
-      <span class="message-author">${authorName}</span>
+      <span class="message-author">${escapeHtml(authorName)}</span>
       ${message.author?.isBot ? '<span class="bot-badge">BOT</span>' : ''}
       <span class="message-time">${time}</span>
       ${message.pinnedAt ? '<span class="pinned-badge">Pinned</span>' : ''}
@@ -552,7 +548,7 @@ export async function loadMessagesForChannel(channelId, before) {
     }
 
     let url = `/channels/${channelId}/messages?limit=${MESSAGE_PAGE_LIMIT}`;
-    if (before) url += `&before=${before}`;
+    if (before) url += `&before=${encodeURIComponent(before)}`;
 
     const { messages } = await apiRequest(url);
 
@@ -563,15 +559,21 @@ export async function loadMessagesForChannel(channelId, before) {
     }
 
     const messagesByDate = {};
+    const dateTimestamps = {};
     for (const message of messages) {
       const messageDate = formatDate(new Date(message.createdAt));
       state.messageCache.set(message.id, message);
 
       if (!messagesByDate[messageDate]) messagesByDate[messageDate] = [];
       messagesByDate[messageDate].push(message);
+      const ts = Number(new Date(message.createdAt)) || 0;
+      if (dateTimestamps[messageDate] === undefined || ts < dateTimestamps[messageDate])
+        dateTimestamps[messageDate] = ts;
     }
 
-    const sortedDates = Object.keys(messagesByDate).sort((a, b) => new Date(a) - new Date(b));
+    const sortedDates = Object.keys(messagesByDate).sort(
+      (a, b) => dateTimestamps[a] - dateTimestamps[b]
+    );
 
     for (const date of sortedDates) {
       for (const message of messagesByDate[date]) await appendMessage(message);
@@ -634,6 +636,7 @@ export function updateMessageIds(oldId, newId) {
   const messageElement = document.querySelector(`.message[data-id="${oldId}"]`);
   if (messageElement) {
     messageElement.dataset.id = newId;
+    messageElement.id = `message-${newId}`;
 
     const elements = messageElement.querySelectorAll(`[data-id="${oldId}"]`);
     for (const element of elements) {
@@ -750,26 +753,39 @@ export function removeMessageFromUI(messageId) {
 }
 
 /**
- * @description Detect and format URLs in a string.
+ * @description Detect and format URLs in a string. Operates on text
+ * segments outside of HTML tags only.
  */
 export function linkifyUrls(text) {
-  const urlPattern = /https?:\/\/[^\s]+/g;
-  return text.replace(
-    urlPattern,
-    (url) => `<a href="${url}" target="_blank" class="message-link">${url}</a>`
+  return mapOutsideHtmlTags(text, (segment) =>
+    segment.replace(/https?:\/\/[^\s<]+/g, (url) => {
+      const trimmed = url.replace(/[.,;:!?'")\]]+$/, '');
+      const trailing = url.slice(trimmed.length);
+      return `<a href="${trimmed}" target="_blank" rel="noopener noreferrer" class="message-link">${trimmed}</a>${trailing}`;
+    })
   );
 }
 
 /**
  * @description Format message content for display (markdown, URLs, channels).
+ * Assumes the input has already been HTML-escaped by parseMarkdown.
  */
 export function formatMessageContent(content) {
   if (!content) return '';
   let formatted = parseMarkdown(content);
+
+  // Keep code blocks out of the linkification steps
+  const codeBlocks = [];
+  formatted = formatted.replace(/<pre><code>[\s\S]*?<\/code><\/pre>/g, (block) => {
+    codeBlocks.push(block);
+    return `@@MIKROCHAT_CODEBLOCK_${codeBlocks.length - 1}@@`;
+  });
+
   formatted = linkifyUrls(formatted);
   formatted = linkifyChannels(formatted);
   formatted = linkifyMentions(formatted);
-  return formatted;
+
+  return formatted.replace(/@@MIKROCHAT_CODEBLOCK_(\d+)@@/g, (_, index) => codeBlocks[Number(index)]);
 }
 
 /**
@@ -785,22 +801,24 @@ export function formatMessageTime(timestamp) {
 export function linkifyChannels(text) {
   const channelPattern = /#([a-zA-Z0-9_-]+)/g;
 
-  return text.replace(channelPattern, (match, channelName) => {
-    const channelEl = Array.from(channelsList.querySelectorAll('.channel-item')).find(
-      (item) =>
-        item
-          .querySelector('.channel-name')
-          .textContent.trim()
-          .toLowerCase() === channelName.toLowerCase()
-    );
+  return mapOutsideHtmlTags(text, (segment) =>
+    segment.replace(channelPattern, (match, channelName) => {
+      const channelEl = Array.from(channelsList.querySelectorAll('.channel-item')).find(
+        (item) =>
+          item
+            .querySelector('.channel-name')
+            .textContent.trim()
+            .toLowerCase() === channelName.toLowerCase()
+      );
 
-    const channelId = channelEl?.dataset.id || '';
+      const channelId = channelEl?.dataset.id || '';
 
-    if (channelId)
-      return `<a href="#" class="channel-link" data-channel-id="${channelId}" data-channel-name="${channelName}">${match}</a>`;
+      if (channelId)
+        return `<a href="#" class="channel-link" data-channel-id="${escapeHtml(channelId)}" data-channel-name="${escapeHtml(channelName)}">${match}</a>`;
 
-    return match;
-  });
+      return match;
+    })
+  );
 }
 
 /**
@@ -809,18 +827,21 @@ export function linkifyChannels(text) {
 export function linkifyMentions(text) {
   const mentionPattern = /@([a-zA-Z0-9_.-]+)/g;
 
-  return text.replace(mentionPattern, (match, userName) => {
-    const user = Array.from(state.userCache.values()).find(
-      (item) => item.userName?.toLowerCase() === userName.toLowerCase()
-    );
+  return mapOutsideHtmlTags(text, (segment) =>
+    segment.replace(mentionPattern, (match, userName) => {
+      const user = Array.from(state.userCache.values()).find(
+        (item) => item.userName?.toLowerCase() === userName.toLowerCase()
+      );
 
-    if (user) return `<span class="mention" data-user-id="${user.id}">${match}</span>`;
+      if (user)
+        return `<span class="mention" data-user-id="${escapeHtml(user.id)}">${match}</span>`;
 
-    if (userName === 'channel' || userName === 'here')
-      return `<span class="mention mention-broadcast">${match}</span>`;
+      if (userName === 'channel' || userName === 'here')
+        return `<span class="mention mention-broadcast">${match}</span>`;
 
-    return match;
-  });
+      return match;
+    })
+  );
 }
 
 /**

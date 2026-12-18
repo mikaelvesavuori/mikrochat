@@ -21,7 +21,7 @@ import {
 import { apiRequest } from './api.mjs';
 import { showToast, showLoading, hideLoading } from './ui.mjs';
 import { loadUsers } from './users.mjs';
-import { getInitials } from './utils.mjs';
+import { getInitials, escapeHtml } from './utils.mjs';
 import { storage } from './storage.mjs';
 
 const auditState = {
@@ -216,15 +216,6 @@ export async function exportServerData() {
   } catch (error) {
     showToast(error.message || 'Failed to export data', 'error');
   }
-}
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
 }
 
 function formatAuditTime(timestamp) {

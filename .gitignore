@@ -93,3 +93,8 @@ security/
 oss-licenses.txt
 grype-report.json
 grant-report.txt
+app/mikrochat.min.js
+
+# Docs build output
+docs/.astro/
+docs/dist/

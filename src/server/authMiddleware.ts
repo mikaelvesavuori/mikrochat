@@ -20,7 +20,15 @@ export function createAuthenticate({
     const token = authHeader.split(' ')[1];
     if (!token) return c.status(401).json(unauthorized);
 
-    const payload = auth.verify(token);
+    let payload: ReturnType<typeof auth.verify>;
+    try {
+      payload = auth.verify(token);
+    } catch {
+      return c.status(401).json(unauthorized);
+    }
+
+    if (!payload) return c.status(401).json(unauthorized);
+
     const user = await chat.getUserByEmail(payload.email || payload.sub);
     c.state.user = user;
 
